@@ -21,6 +21,7 @@
 #include "gui/waveform/waveform_peak_math.h"
 #include "gui/waveform/waveform_render_data.h"
 #include "io/debug/log.h"
+#include "model/sample/qoa_decoder.h"
 #include "model/sample/sample.h"
 #include "model/sample/sample_recorder.h"
 #include "model/voice/voice_sample.h"
@@ -369,6 +370,48 @@ bool WaveformRenderer::findPeaksPerCol(Sample* sample, int64_t xScrollSamples, u
 		}
 		else if (colEndSample < 0) {
 			data->colStatus[col] = ColumnStatus::BEYOND_WAVEFORM;
+			continue;
+		}
+
+		if (sample->isQoa) {
+			int32_t sStart = std::max<int32_t>(0, colStartSample);
+			int32_t sEnd = std::min<int32_t>(static_cast<int32_t>(sample->lengthInSamples), colEndSample);
+			if (sStart >= sEnd) {
+				data->colStatus[col] = ColumnStatus::BEYOND_WAVEFORM;
+				continue;
+			}
+			int32_t cIdx = sample->qoaSampleToClusterIndex(static_cast<uint64_t>(sStart));
+			SampleCluster* sc = sample->clusters.getElement(cIdx);
+			Cluster* cluster = sc->getCluster(sample, cIdx, load_instruction);
+			if (!cluster) {
+				retry_later(col);
+				continue;
+			}
+			if (!cluster->loaded) {
+				holdUntilLoaded(sample, cluster);
+				retry_later(col);
+				continue;
+			}
+			int16_t qoaBuf[128 * 2];
+			uint32_t count = std::min<uint32_t>(128, static_cast<uint32_t>(sEnd - sStart));
+			uint32_t decoded = deluge::model::sample::qoaDecodeSampleRange(sample, static_cast<uint32_t>(sStart), count, qoaBuf, false);
+			audioFileManager.removeReasonFromCluster(*cluster, "Q010");
+			if (decoded == 0) {
+				retry_later(col);
+				continue;
+			}
+			int32_t minThisCol = 2147483647;
+			int32_t maxThisCol = -2147483648;
+			for (uint32_t i = 0; i < decoded * sample->numChannels; i++) {
+				int32_t val = static_cast<int32_t>(qoaBuf[i]) << 16;
+				if (val < minThisCol) minThisCol = val;
+				if (val > maxThisCol) maxThisCol = val;
+			}
+			if (minThisCol < sample->minValueFound) sample->minValueFound = minThisCol;
+			if (maxThisCol > sample->maxValueFound) sample->maxValueFound = maxThisCol;
+			data->maxPerCol[col] = maxThisCol;
+			data->minPerCol[col] = minThisCol;
+			data->colStatus[col] = ColumnStatus::INVESTIGATED;
 			continue;
 		}
 

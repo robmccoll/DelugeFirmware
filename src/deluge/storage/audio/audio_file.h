@@ -29,6 +29,7 @@ public:
 	~AudioFile() override = default;
 
 	Error loadFile(AudioFileReader* reader, bool isAiff, bool makeWaveTableWorkAtAllCosts);
+	Error loadFileQoa(AudioFileReader* reader, const uint8_t* topHeader12Bytes);
 	virtual void finalizeAfterLoad(uint32_t fileSize) {}
 
 	void addReason();

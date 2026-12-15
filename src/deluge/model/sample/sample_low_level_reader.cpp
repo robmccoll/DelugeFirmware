@@ -41,6 +41,16 @@ void SampleLowLevelReader::unassignAllReasons(bool wontBeUsedAgain) {
 // May return negative number - I think particularly if we're going in reversed and just cancelled reading from cache
 int32_t SampleLowLevelReader::getPlayByteLowLevel(Sample* sample, SamplePlaybackGuide* guide,
                                                   bool compensateForInterpolationBuffer) {
+	if (sample->isQoa) {
+		if (clusters[0] != nullptr) {
+			int32_t s = static_cast<int32_t>(qoa.currentSamplePos);
+			if (compensateForInterpolationBuffer && interpolationBufferSizeLastTime) {
+				s += -(interpolationBufferSizeLastTime >> 1) * guide->playDirection;
+			}
+			return static_cast<int32_t>(sample->audioDataStartPosBytes) + s * sample->numChannels * sample->byteDepth;
+		}
+		return (int32_t)guide->endPlaybackAtByte + (int32_t)(uint32_t)currentPlayPos * guide->playDirection;
+	}
 	if (clusters[0] != nullptr) {
 		uint32_t withinCluster = (uint32_t)currentPlayPos - (uint32_t)&clusters[0]->data + 4
 		                         - sample->byteDepth; // Remove deliberate misalignment
@@ -90,6 +100,17 @@ void SampleLowLevelReader::realignPlaybackParameters(Sample* sample) {
 bool SampleLowLevelReader::reassessReassessmentLocation(SamplePlaybackGuide* guide, Sample* sample,
                                                         int32_t priorityRating) {
 	// D_PRINTLN("reassessing");
+
+	if (sample->isQoa) {
+		if (clusters[0] == nullptr) {
+			return true;
+		}
+		uint32_t savedSamplePos = qoa.currentSamplePos;
+		unassignAllReasons(false);
+		int32_t bytePos = static_cast<int32_t>(sample->audioDataStartPosBytes)
+		                  + static_cast<int32_t>(savedSamplePos) * sample->numChannels * sample->byteDepth;
+		return setupClustersForPlayFromByte(guide, sample, bytePos, priorityRating);
+	}
 
 	if (clusters[0] == nullptr) {
 		return true; // Is this for if we've gone past the end of the audio data, while re-pitching / interpolating?
@@ -263,6 +284,31 @@ bool SampleLowLevelReader::setupClusersForInitialPlay(SamplePlaybackGuide* guide
 // Call changeClusterIfNecessary() after this if byteOvershoot isn't 0
 bool SampleLowLevelReader::setupClustersForPlayFromByte(SamplePlaybackGuide* guide, Sample* sample,
                                                         int32_t startPlaybackAtByte, int32_t priorityRating) {
+	if (sample->isQoa) {
+		if (startPlaybackAtByte < static_cast<int32_t>(sample->audioDataStartPosBytes)
+		    || static_cast<uint64_t>(startPlaybackAtByte) >= sample->audioDataStartPosBytes + sample->audioDataLengthBytes) {
+			return false;
+		}
+		uint32_t sampleIdx = static_cast<uint32_t>(startPlaybackAtByte - sample->audioDataStartPosBytes)
+		                     / (sample->numChannels * sample->byteDepth);
+		int32_t clusterIndex = sample->qoaSampleToClusterIndex(sampleIdx);
+		int32_t endPlaybackAtByte = 0;
+		qoaFinalClusterIndex = guide->getFinalClusterIndex(sample, shouldObeyMarkers(), &endPlaybackAtByte);
+		qoaPriorityRating = priorityRating;
+
+		clusters[0] = sample->clusters.getElement(clusterIndex)
+		                  ->getCluster(sample, clusterIndex, CLUSTER_ENQUEUE, priorityRating);
+		if (!clusters[0] || !clusters[0]->loaded) {
+			return false;
+		}
+
+		qoa.reset();
+		qoa.currentSamplePos = sampleIdx;
+		qoaStopAtSample = (endPlaybackAtByte - static_cast<int32_t>(sample->audioDataStartPosBytes))
+		                  / (sample->numChannels * sample->byteDepth);
+		reassessmentAction = REASSESSMENT_ACTION_STOP_OR_LOOP;
+		return true;
+	}
 
 	// Change in Aug 2019 - we return false if stuff is out of range. Seems right? Previously we were constraining
 	// ClusterIndex to the range, but not changing startPlaybackAtByte - didn't seem to make sense. Or, should it maybe
@@ -539,6 +585,10 @@ bool SampleLowLevelReader::considerUpcomingWindow(SamplePlaybackGuide* guide, Sa
                                                   int32_t phaseIncrement, bool loopingAtLowLevel,
                                                   int32_t interpolationBufferSize, bool allowEndlessSilenceAtEnd,
                                                   int32_t priorityRating) {
+	if (sample->isQoa) {
+		return qoaConsiderUpcomingWindow(guide, sample, numSamples, phaseIncrement, loopingAtLowLevel,
+		                                 interpolationBufferSize, allowEndlessSilenceAtEnd, priorityRating);
+	}
 
 	if (ALPHA_OR_BETA_VERSION && phaseIncrement < 0) {
 		FREEZE_WITH_ERROR("E228");
@@ -937,6 +987,13 @@ void SampleLowLevelReader::readSamplesResampled(int32_t** __restrict__ oscBuffer
                                                 char** __restrict__ cacheWritePos, bool* __restrict__ doneAnySamplesYet,
                                                 TimeStretcher* timeStretcher, bool bufferingToTimeStretcher,
                                                 int32_t whichKernel) {
+	if (sample->isQoa) {
+		int32_t playDirection = (jumpAmount < 0) ? -1 : 1;
+		qoaReadSamplesResampled(oscBufferPos, numSamplesTotal, sample, playDirection, numChannels,
+		                        numChannelsAfterCondensing, phaseIncrement, amplitude, amplitudeIncrement,
+		                        interpolationBufferSize, writingCache, cacheWritePos, doneAnySamplesYet, whichKernel);
+		return;
+	}
 
 	uint32_t const bitMask = sample->bitMask;
 	int32_t const byteDepth = sample->byteDepth;
@@ -1104,6 +1161,12 @@ void SampleLowLevelReader::readSamplesNative(int32_t** __restrict__ bufferPos, i
                                              int32_t numChannelsAfterCondensing, int32_t* __restrict__ amplitude,
                                              int32_t amplitudeIncrement, TimeStretcher* timeStretcher,
                                              bool bufferingToTimeStretcher) {
+	if (sample->isQoa) {
+		int32_t playDirection = (jumpAmount < 0) ? -1 : 1;
+		qoaReadSamplesNative(bufferPos, numSamplesTotal, sample, playDirection, numChannels,
+		                     numChannelsAfterCondensing, amplitude, amplitudeIncrement);
+		return;
+	}
 
 	char* __restrict__ currentPlayPosNow = currentPlayPos;
 	int32_t* __restrict__ bufferPosNow = *bufferPos;
@@ -1215,14 +1278,18 @@ void SampleLowLevelReader::steal_clusters(SampleLowLevelReader& other, bool stea
 SampleLowLevelReader::SampleLowLevelReader(SampleLowLevelReader& other, bool stealReasons)
     : oscPos{other.oscPos}, currentPlayPos{other.currentPlayPos}, reassessmentLocation{other.reassessmentLocation},
       clusterStartLocation{other.clusterStartLocation}, reassessmentAction{other.reassessmentAction},
-      interpolationBufferSizeLastTime{other.interpolationBufferSizeLastTime}, interpolator_{other.interpolator_} {
+      interpolationBufferSizeLastTime{other.interpolationBufferSizeLastTime}, interpolator_{other.interpolator_},
+      qoa{other.qoa}, qoaStopAtSample{other.qoaStopAtSample}, qoaFinalClusterIndex{other.qoaFinalClusterIndex},
+      qoaPriorityRating{other.qoaPriorityRating} {
 
 	steal_clusters(other, stealReasons);
 }
 SampleLowLevelReader::SampleLowLevelReader(SampleLowLevelReader&& other) noexcept
     : oscPos{other.oscPos}, currentPlayPos{other.currentPlayPos}, reassessmentLocation{other.reassessmentLocation},
       clusterStartLocation{other.clusterStartLocation}, reassessmentAction{other.reassessmentAction},
-      interpolationBufferSizeLastTime{other.interpolationBufferSizeLastTime}, interpolator_{other.interpolator_} {
+      interpolationBufferSizeLastTime{other.interpolationBufferSizeLastTime}, interpolator_{other.interpolator_},
+      qoa{other.qoa}, qoaStopAtSample{other.qoaStopAtSample}, qoaFinalClusterIndex{other.qoaFinalClusterIndex},
+      qoaPriorityRating{other.qoaPriorityRating} {
 	steal_clusters(other, true);
 }
 SampleLowLevelReader& SampleLowLevelReader::operator=(SampleLowLevelReader&& other) noexcept {
@@ -1236,7 +1303,413 @@ SampleLowLevelReader& SampleLowLevelReader::operator=(SampleLowLevelReader&& oth
 	reassessmentAction = other.reassessmentAction;
 	interpolationBufferSizeLastTime = other.interpolationBufferSizeLastTime;
 	interpolator_ = other.interpolator_;
+	qoa = other.qoa;
+	qoaStopAtSample = other.qoaStopAtSample;
+	qoaFinalClusterIndex = other.qoaFinalClusterIndex;
+	qoaPriorityRating = other.qoaPriorityRating;
 	unassignAllReasons(false);
 	steal_clusters(other, true);
 	return *this;
+}
+
+bool SampleLowLevelReader::qoaConsiderUpcomingWindow(SamplePlaybackGuide* guide, Sample* sample, int32_t* numSamples,
+                                                       int32_t phaseIncrement, bool loopingAtLowLevel,
+                                                       int32_t interpolationBufferSize, bool allowEndlessSilenceAtEnd,
+                                                       int32_t priorityRating) {
+	qoaPriorityRating = priorityRating;
+
+	auto checkStopOrLoop = [&]() -> bool {
+		if (clusters[0] == nullptr) {
+			return false;
+		}
+		int32_t overshoot = (static_cast<int32_t>(qoa.currentSamplePos) - qoaStopAtSample) * guide->playDirection;
+		if (overshoot < 0) {
+			return true;
+		}
+		unassignAllReasons(false);
+		if (loopingAtLowLevel) {
+			int32_t overshootBytes = overshoot * sample->numChannels * sample->byteDepth;
+			return setupClusersForInitialPlay(guide, sample, overshootBytes, true, priorityRating);
+		}
+		currentPlayPos = nullptr;
+		return false;
+	};
+
+	if (phaseIncrement != kMaxSampleValue) {
+		if (!interpolationBufferSizeLastTime) {
+			interpolationBufferSizeLastTime = interpolationBufferSize;
+			int32_t halfBufferSize = interpolationBufferSize >> 1;
+
+			// Retrospective fill
+			if (clusters[0] == nullptr) {
+				for (int32_t i = halfBufferSize; i < interpolationBufferSize; i++) {
+					interpolator_.buffer_l[i] = 0;
+					interpolator_.buffer_r[i] = 0;
+				}
+			}
+			else {
+				int32_t s = static_cast<int32_t>(qoa.currentSamplePos);
+				for (int32_t i = halfBufferSize; i < interpolationBufferSize; i++) {
+					s -= guide->playDirection;
+					if (s >= 0 && s < static_cast<int32_t>(sample->lengthInSamples)) {
+						int16_t l = 0, r = 0;
+						if (qoa.getSample(sample, sample->numChannels, static_cast<uint32_t>(s), guide->playDirection,
+						                  clusters.data(), qoaFinalClusterIndex, priorityRating, l, r)) {
+							interpolator_.buffer_l[i] = l;
+							interpolator_.buffer_r[i] = r;
+						}
+						else {
+							interpolator_.buffer_l[i] = 0;
+							interpolator_.buffer_r[i] = 0;
+						}
+					}
+					else {
+						interpolator_.buffer_l[i] = 0;
+						interpolator_.buffer_r[i] = 0;
+					}
+				}
+			}
+
+			// Forward fill
+			for (int32_t i = halfBufferSize - 1; i >= 0; i--) {
+				if (clusters[0] == nullptr || !checkStopOrLoop()) {
+					interpolator_.buffer_l[i] = 0;
+					interpolator_.buffer_r[i] = 0;
+					currentPlayPos++;
+					if ((uint32_t)currentPlayPos >= (uint32_t)interpolationBufferSize) {
+						return false;
+					}
+					continue;
+				}
+				int16_t l = 0, r = 0;
+				if (!qoa.readNextSample(sample, sample->numChannels, guide->playDirection, clusters.data(),
+				                        qoaFinalClusterIndex, priorityRating, l, r)) {
+					unassignAllReasons(false);
+					currentPlayPos = nullptr;
+					return false;
+				}
+				interpolator_.buffer_l[i] = l;
+				if (sample->numChannels == 2) {
+					interpolator_.buffer_r[i] = r;
+				}
+			}
+		}
+		else if (interpolationBufferSizeLastTime != interpolationBufferSize) {
+			if (interpolationBufferSize < interpolationBufferSizeLastTime) {
+				int32_t offset = (interpolationBufferSizeLastTime - interpolationBufferSize) >> 1;
+				for (int32_t i = 0; i < interpolationBufferSize; i++) {
+					interpolator_.buffer_l[i] = interpolator_.buffer_l[i + offset];
+					if (sample->numChannels == 2) {
+						interpolator_.buffer_r[i] = interpolator_.buffer_r[i + offset];
+					}
+				}
+				if (clusters[0] != nullptr) {
+					qoa.currentSamplePos = static_cast<uint32_t>(
+					    std::max<int32_t>(0, static_cast<int32_t>(qoa.currentSamplePos) - offset * guide->playDirection));
+				}
+			}
+			else {
+				int32_t offset = (interpolationBufferSize - interpolationBufferSizeLastTime) >> 1;
+				for (int32_t i = 0; i < interpolationBufferSizeLastTime; i++) {
+					interpolator_.buffer_l[i + offset] = interpolator_.buffer_l[i];
+					if (sample->numChannels == 2) {
+						interpolator_.buffer_r[i + offset] = interpolator_.buffer_r[i];
+					}
+				}
+				for (int32_t i = offset - 1; i >= 0; i--) {
+					if (clusters[0] == nullptr || !checkStopOrLoop()) {
+						interpolator_.buffer_l[i] = 0;
+						interpolator_.buffer_r[i] = 0;
+						currentPlayPos++;
+						if ((uint32_t)currentPlayPos >= (uint32_t)interpolationBufferSize) {
+							return false;
+						}
+						continue;
+					}
+					int16_t l = 0, r = 0;
+					if (!qoa.readNextSample(sample, sample->numChannels, guide->playDirection, clusters.data(),
+					                        qoaFinalClusterIndex, priorityRating, l, r)) {
+						unassignAllReasons(false);
+						currentPlayPos = nullptr;
+						return false;
+					}
+					interpolator_.buffer_l[i] = l;
+					if (sample->numChannels == 2) {
+						interpolator_.buffer_r[i] = r;
+					}
+				}
+			}
+			interpolationBufferSizeLastTime = interpolationBufferSize;
+		}
+
+		oscPos += phaseIncrement;
+		int32_t numSamplesToJumpForward = oscPos >> 24;
+		if (numSamplesToJumpForward) {
+			oscPos &= 16777215;
+			if (clusters[0] && numSamplesToJumpForward > interpolationBufferSize) {
+				qoa.currentSamplePos = static_cast<uint32_t>(
+				    static_cast<int32_t>(qoa.currentSamplePos)
+				    + (numSamplesToJumpForward - interpolationBufferSize) * guide->playDirection);
+				numSamplesToJumpForward = interpolationBufferSize;
+			}
+			while (numSamplesToJumpForward--) {
+				if (!clusters[0]) {
+doQoaZeroes:
+					bufferZeroForInterpolation(sample->numChannels);
+					if (!allowEndlessSilenceAtEnd && (uint32_t)currentPlayPos >= (uint32_t)interpolationBufferSize) {
+						return false;
+					}
+				}
+				else {
+					if (!checkStopOrLoop()) {
+						if (!clusters[0]) {
+							goto doQoaZeroes;
+						}
+						return false;
+					}
+					int16_t l = 0, r = 0;
+					if (!qoa.readNextSample(sample, sample->numChannels, guide->playDirection, clusters.data(),
+					                        qoaFinalClusterIndex, priorityRating, l, r)) {
+						unassignAllReasons(false);
+						currentPlayPos = nullptr;
+						return false;
+					}
+					interpolator_.pushL(l);
+					if (sample->numChannels == 2) {
+						interpolator_.pushR(r);
+					}
+				}
+			}
+		}
+
+		if (*numSamples >= 2) {
+			int32_t samplesWeWant = ((uint64_t)phaseIncrement * (*numSamples - 1) + oscPos) >> 24;
+			if (!clusters[0]) {
+				if (allowEndlessSilenceAtEnd) {
+					return true;
+				}
+				uint32_t left = interpolationBufferSize - (uint32_t)currentPlayPos;
+				if (samplesWeWant > static_cast<int32_t>(left)) {
+					int32_t maxNum = ((uint64_t)(left << 24) + (16777215 - oscPos)) / phaseIncrement + 1;
+					if (maxNum < *numSamples) {
+						*numSamples = maxNum;
+					}
+				}
+			}
+			else {
+				int32_t samplesLeft = (qoaStopAtSample - static_cast<int32_t>(qoa.currentSamplePos)) * guide->playDirection;
+				if (samplesLeft < 0) {
+					samplesLeft = 0;
+				}
+				if (samplesWeWant > samplesLeft) {
+					int32_t maxNum = ((uint64_t)(static_cast<uint32_t>(samplesLeft) << 24) + (16777215 - oscPos))
+					                     / phaseIncrement
+					                 + 1;
+					if (maxNum < *numSamples) {
+						*numSamples = maxNum;
+					}
+				}
+			}
+		}
+		return *numSamples > 0;
+	}
+	else {
+		if (!checkStopOrLoop()) {
+			return false;
+		}
+		int32_t samplesLeft = (qoaStopAtSample - static_cast<int32_t>(qoa.currentSamplePos)) * guide->playDirection;
+		if (samplesLeft <= 0) {
+			return false;
+		}
+		if (*numSamples > samplesLeft) {
+			*numSamples = samplesLeft;
+		}
+		return true;
+	}
+}
+
+void SampleLowLevelReader::qoaReadSamplesNative(int32_t** __restrict__ bufferPos, int32_t numSamplesTotal,
+                                                Sample* sample, int32_t playDirection, int32_t numChannels,
+                                                int32_t numChannelsAfterCondensing, int32_t* __restrict__ amplitude,
+                                                int32_t amplitudeIncrement) {
+	int32_t* __restrict__ bufferPosNow = *bufferPos;
+	int32_t const* const bufferEndNow = bufferPosNow + numSamplesTotal * numChannelsAfterCondensing;
+
+	do {
+		int16_t sL = 0, sR = 0;
+		if (!qoa.readNextSample(sample, static_cast<uint8_t>(numChannels), static_cast<int8_t>(playDirection),
+		                        clusters.data(), qoaFinalClusterIndex, qoaPriorityRating, sL, sR)) {
+			// Cluster late/missing: output silence for remaining samples
+			while (bufferPosNow != bufferEndNow) {
+				*amplitude += amplitudeIncrement;
+				bufferPosNow += numChannelsAfterCondensing;
+			}
+			break;
+		}
+
+		int32_t sampleReadL = static_cast<int32_t>(sL) << 16;
+		int32_t sampleReadR = static_cast<int32_t>(sR) << 16;
+
+		if (numChannels == 2 && numChannelsAfterCondensing == 1) {
+			sampleReadL = ((sampleReadL >> 1) + (sampleReadR >> 1));
+		}
+
+		int32_t existingValueL = *bufferPosNow;
+		*amplitude += amplitudeIncrement;
+		*bufferPosNow = multiply_accumulate_32x32_rshift32_rounded(existingValueL, sampleReadL, *amplitude);
+		bufferPosNow++;
+
+		if (numChannelsAfterCondensing == 2) {
+			int32_t existingValueR = *bufferPosNow;
+			*bufferPosNow = multiply_accumulate_32x32_rshift32_rounded(existingValueR, sampleReadR, *amplitude);
+			bufferPosNow++;
+		}
+	} while (bufferPosNow != bufferEndNow);
+
+	*bufferPos = bufferPosNow;
+}
+
+void SampleLowLevelReader::qoaReadSamplesResampled(int32_t** __restrict__ oscBufferPos, int32_t numSamplesTotal,
+                                                   Sample* sample, int32_t playDirection, int32_t numChannels,
+                                                   int32_t numChannelsAfterCondensing, int32_t phaseIncrement,
+                                                   int32_t* __restrict__ amplitude, int32_t amplitudeIncrement,
+                                                   int32_t interpolationBufferSize, bool writingCache,
+                                                   char** __restrict__ cacheWritePos, bool* __restrict__ doneAnySamplesYet,
+                                                   int32_t whichKernel) {
+	int32_t* __restrict__ oscBufferPosNow = *oscBufferPos;
+	char* __restrict__ cacheWritePosNow = cacheWritePos ? (char*)*cacheWritePos : nullptr;
+	int32_t const* const oscBufferEnd = oscBufferPosNow + numSamplesTotal * numChannelsAfterCondensing;
+
+	if (interpolationBufferSize > 2) {
+		if (!*doneAnySamplesYet) {
+			*doneAnySamplesYet = true;
+			goto qoaSkipFirstSmooth;
+		}
+		do {
+			if (clusters[0] != nullptr) [[likely]] {
+				oscPos += phaseIncrement;
+				int32_t numSamplesToJumpForward = oscPos >> 24;
+				if (numSamplesToJumpForward) {
+					oscPos &= 16777215;
+					if (numSamplesToJumpForward > kInterpolationMaxNumSamples) {
+						qoa.currentSamplePos = static_cast<uint32_t>(
+						    static_cast<int32_t>(qoa.currentSamplePos)
+						    + (numSamplesToJumpForward - kInterpolationMaxNumSamples) * playDirection);
+						numSamplesToJumpForward = kInterpolationMaxNumSamples;
+					}
+					interpolator_.jumpForward(numSamplesToJumpForward);
+					for (int32_t idx = numSamplesToJumpForward - 1; idx >= 0; idx--) {
+						int16_t sL = 0, sR = 0;
+						if (qoa.readNextSample(sample, static_cast<uint8_t>(numChannels),
+						                       static_cast<int8_t>(playDirection), clusters.data(),
+						                       qoaFinalClusterIndex, qoaPriorityRating, sL, sR)) {
+							interpolator_.buffer_l[idx] = sL;
+							if (numChannels == 2) {
+								interpolator_.buffer_r[idx] = sR;
+							}
+						}
+						else {
+							interpolator_.buffer_l[idx] = 0;
+							interpolator_.buffer_r[idx] = 0;
+						}
+					}
+				}
+			}
+			else {
+				jumpForwardZeroes(interpolationBufferSize, numChannels, phaseIncrement);
+			}
+
+qoaSkipFirstSmooth:
+			auto sampleRead = interpolator_.interpolate(numChannels, whichKernel, oscPos);
+			int32_t existingValueL = *oscBufferPosNow;
+
+			if (writingCache) {
+				for (int32_t i = 4 - kCacheByteDepth; i < 4; i++) {
+					*cacheWritePosNow = ((char*)&sampleRead.l)[i];
+					cacheWritePosNow++;
+				}
+				if (numChannels == 2) {
+					for (int32_t i = 4 - kCacheByteDepth; i < 4; i++) {
+						*cacheWritePosNow = ((char*)&sampleRead.r)[i];
+						cacheWritePosNow++;
+					}
+				}
+			}
+
+			if (numChannels == 2 && numChannelsAfterCondensing == 1) {
+				sampleRead.l = ((sampleRead.l / 2) + (sampleRead.r / 2));
+			}
+
+			*amplitude += amplitudeIncrement;
+			*oscBufferPosNow = multiply_accumulate_32x32_rshift32_rounded(existingValueL, sampleRead.l, *amplitude);
+			oscBufferPosNow++;
+
+			if (numChannelsAfterCondensing == 2) {
+				int32_t existingValueR = *oscBufferPosNow;
+				*oscBufferPosNow = multiply_accumulate_32x32_rshift32_rounded(existingValueR, sampleRead.r, *amplitude);
+				oscBufferPosNow++;
+			}
+		} while (oscBufferPosNow != oscBufferEnd);
+	}
+	else {
+		if (!*doneAnySamplesYet) {
+			*doneAnySamplesYet = true;
+			goto qoaSkipFirstLinear;
+		}
+		do {
+			if (clusters[0] != nullptr) {
+				oscPos += phaseIncrement;
+				int32_t numSamplesToJumpForward = oscPos >> 24;
+				if (numSamplesToJumpForward != 0) {
+					oscPos &= 16777215;
+					if (numSamplesToJumpForward > 2) {
+						qoa.currentSamplePos = static_cast<uint32_t>(
+						    static_cast<int32_t>(qoa.currentSamplePos) + (numSamplesToJumpForward - 2) * playDirection);
+					}
+					if (numSamplesToJumpForward >= 2) {
+						int16_t sL = 0, sR = 0;
+						qoa.readNextSample(sample, static_cast<uint8_t>(numChannels), static_cast<int8_t>(playDirection),
+						                   clusters.data(), qoaFinalClusterIndex, qoaPriorityRating, sL, sR);
+						interpolator_.buffer_l[1] = sL;
+						interpolator_.buffer_r[1] = sR;
+					}
+					else {
+						interpolator_.buffer_l[1] = interpolator_.buffer_l[0];
+						interpolator_.buffer_r[1] = interpolator_.buffer_r[0];
+					}
+					int16_t sL = 0, sR = 0;
+					qoa.readNextSample(sample, static_cast<uint8_t>(numChannels), static_cast<int8_t>(playDirection),
+					                   clusters.data(), qoaFinalClusterIndex, qoaPriorityRating, sL, sR);
+					interpolator_.buffer_l[0] = sL;
+					interpolator_.buffer_r[0] = sR;
+				}
+			}
+			else {
+				jumpForwardZeroes(interpolationBufferSize, numChannels, phaseIncrement);
+			}
+
+qoaSkipFirstLinear:
+			auto sampleRead = interpolator_.interpolateLinear(numChannels, oscPos);
+			int32_t existingValueL = *oscBufferPosNow;
+
+			if (numChannels == 2 && numChannelsAfterCondensing == 1) {
+				sampleRead.l = ((sampleRead.l >> 1) + (sampleRead.r >> 1));
+			}
+
+			*amplitude += amplitudeIncrement;
+			*oscBufferPosNow = multiply_accumulate_32x32_rshift32_rounded(existingValueL, sampleRead.l, *amplitude);
+			oscBufferPosNow++;
+
+			if (numChannelsAfterCondensing == 2) {
+				int32_t existingValueR = *oscBufferPosNow;
+				*oscBufferPosNow = multiply_accumulate_32x32_rshift32_rounded(existingValueR, sampleRead.r, *amplitude);
+				oscBufferPosNow++;
+			}
+		} while (oscBufferPosNow != oscBufferEnd);
+	}
+
+	*oscBufferPos = oscBufferPosNow;
+	if (cacheWritePos) {
+		*cacheWritePos = cacheWritePosNow;
+	}
 }

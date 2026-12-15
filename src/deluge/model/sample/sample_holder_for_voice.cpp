@@ -90,7 +90,9 @@ void SampleHolderForVoice::claimClusterReasons(bool reversed, int32_t clusterLoa
 	}
 
 	uint32_t duration = getDurationInSamples();
-	auto duration_clusters = duration >> Cluster::size_magnitude;
+	auto duration_clusters = ((Sample*)audioFile)->isQoa
+	                             ? static_cast<uint32_t>(((Sample*)audioFile)->clusters.getNumElements())
+	                             : (duration >> Cluster::size_magnitude);
 	if (duration_clusters <= kMaxNumClustersLoadedAhead + kNumClustersLoadedAhead) {
 		D_PRINTLN("caching whole sample");
 		// claim the next few reasons for the sample instead since we can keep it all cached

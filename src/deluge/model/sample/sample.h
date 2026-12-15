@@ -149,6 +149,13 @@ public:
 	int32_t beginningOffsetForPitchDetection;
 	bool beginningOffsetForPitchDetectionFound;
 
+	bool isQoa{false};
+	uint32_t qoaFrameSizeBytes{0};
+	uint32_t qoaFileSizeBytes{0};
+
+	[[nodiscard]] int32_t qoaSampleToClusterIndex(uint64_t sampleIndex) const;
+	[[nodiscard]] int32_t qoaByteToClusterIndex(int64_t bytePos) const;
+
 	uint32_t waveTableCycleSize{0}; // In case this later gets used for a WaveTable
 
 	SampleClusterArray clusters;

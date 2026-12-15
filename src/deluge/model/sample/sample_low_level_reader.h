@@ -21,6 +21,7 @@
 
 #include "definitions_cxx.hpp"
 #include "dsp/interpolate/interpolate.h"
+#include "model/sample/qoa_decoder.h"
 #include <array>
 #include <cstdint>
 #define REASSESSMENT_ACTION_STOP_OR_LOOP 0
@@ -105,8 +106,24 @@ public:
 
 	std::array<Cluster*, kNumClustersLoadedAhead> clusters = {nullptr, nullptr};
 
+	deluge::model::sample::QoaStreamState qoa{};
+	int32_t qoaStopAtSample{0};
+	int32_t qoaFinalClusterIndex{0};
+	int32_t qoaPriorityRating{1};
+
 private:
 	bool assignClusters(SamplePlaybackGuide* guide, Sample* sample, int32_t clusterIndex, int32_t priorityRating);
+	bool qoaConsiderUpcomingWindow(SamplePlaybackGuide* guide, Sample* sample, int32_t* numSamples,
+	                                 int32_t phaseIncrement, bool loopingAtLowLevel, int32_t interpolationBufferSize,
+	                                 bool allowEndlessSilenceAtEnd, int32_t priorityRating);
+	void qoaReadSamplesNative(int32_t** __restrict__ oscBufferPos, int32_t numSamplesTotal, Sample* sample,
+	                          int32_t playDirection, int32_t numChannels, int32_t numChannelsAfterCondensing,
+	                          int32_t* __restrict__ amplitude, int32_t amplitudeIncrement);
+	void qoaReadSamplesResampled(int32_t** __restrict__ oscBufferPos, int32_t numSamplesTotal, Sample* sample,
+	                             int32_t playDirection, int32_t numChannels, int32_t numChannelsAfterCondensing,
+	                             int32_t phaseIncrement, int32_t* __restrict__ amplitude, int32_t amplitudeIncrement,
+	                             int32_t interpolationBufferSize, bool writingCache, char** __restrict__ cacheWritePos,
+	                             bool* __restrict__ doneAnySamplesYet, int32_t whichKernel);
 	bool fillInterpolationBufferForward(SamplePlaybackGuide* guide, Sample* sample, int32_t interpolationBufferSize,
 	                                    bool loopingAtLowLevel, int32_t numSpacesToFill, int32_t priorityRating);
 };

@@ -190,7 +190,7 @@ void SampleHolder::claimClusterReasonsForMarker(Cluster** clusters, uint32_t sta
                                                 int32_t clusterLoadInstruction, int32_t numClustersToClaim) {
 
 	numClustersToClaim = 2;
-	int32_t clusterIndex = startPlaybackAtByte >> Cluster::size_magnitude;
+	int32_t clusterIndex = ((Sample*)audioFile)->qoaByteToClusterIndex(startPlaybackAtByte);
 
 	uint32_t posWithinCluster = startPlaybackAtByte & (Cluster::size - 1);
 

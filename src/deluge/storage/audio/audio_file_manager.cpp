@@ -870,6 +870,9 @@ ramError:
 	         && topHeader[2] == 0x46464941) { // "AIFF"
 		*error = audioFile->loadFile(reader, true, makeWaveTableWorkAtAllCosts);
 	}
+	else if (topHeader[0] == 0x66616F71) { // "qoaf"
+		*error = audioFile->loadFileQoa(reader, reinterpret_cast<const uint8_t*>(topHeader));
+	}
 	else {
 		*error = Error::FILE_UNSUPPORTED;
 	}
@@ -961,7 +964,17 @@ getOutEarly:
 	int32_t numSectors = Cluster::size >> 9;
 
 	// If this is the last Cluster, and we do know what the audio data length is...
-	if (sample->audioDataLengthBytes && sample->audioDataLengthBytes != 0x8FFFFFFFFFFFFFFF) {
+	if (sample->isQoa) {
+		uint32_t startByteThisCluster = clusterIndex << Cluster::size_magnitude;
+		int32_t bytesToRead = static_cast<int32_t>(sample->qoaFileSizeBytes) - static_cast<int32_t>(startByteThisCluster);
+		if (bytesToRead <= 0) {
+			goto getOutEarly;
+		}
+		if (bytesToRead < static_cast<int32_t>(Cluster::size)) {
+			numSectors = ((bytesToRead - 1) >> 9) + 1;
+		}
+	}
+	else if (sample->audioDataLengthBytes && sample->audioDataLengthBytes != 0x8FFFFFFFFFFFFFFF) {
 		uint32_t audioDataEndPosBytes = sample->audioDataLengthBytes + sample->audioDataStartPosBytes;
 		uint32_t startByteThisCluster = clusterIndex << Cluster::size_magnitude;
 		int32_t bytesToRead = audioDataEndPosBytes - startByteThisCluster;
@@ -1033,7 +1046,9 @@ getOutEarly:
 		goto getOutEarly;
 	}
 
-	cluster.convertDataIfNecessary();
+	if (!sample->isQoa) {
+		cluster.convertDataIfNecessary();
+	}
 
 #if ALPHA_OR_BETA_VERSION
 	if (cluster.numReasonsToBeLoaded < minNumReasonsAfter + 1) {

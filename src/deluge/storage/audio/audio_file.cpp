@@ -20,6 +20,7 @@
 #include "hid/display/display.h"
 #include "io/debug/log.h"
 #include "memory/general_memory_allocator.h"
+#include "model/sample/qoa_decoder.h"
 #include "model/sample/sample.h"
 #include "storage/audio/audio_file_manager.h"
 #include "storage/audio/audio_file_reader.h"
@@ -477,6 +478,40 @@ finishedWhileLoop:
 		((Sample*)this)->waveTableCycleSize = waveTableCycleSize;
 		((Sample*)this)->fileExplicitlySpecifiesSelfAsWaveTable = fileExplicitlySpecifiesSelfAsWaveTable;
 	}
+
+	return Error::NONE;
+}
+
+
+Error AudioFile::loadFileQoa(AudioFileReader* reader, const uint8_t* topHeader12Bytes) {
+	if (type != AudioFileType::SAMPLE) {
+		return Error::FILE_NOT_LOADABLE_AS_WAVETABLE;
+	}
+
+	uint8_t headerBuf[16];
+	std::memcpy(headerBuf, topHeader12Bytes, 12);
+	Error error = reader->readBytes(reinterpret_cast<char*>(headerBuf + 12), 4);
+	if (error != Error::NONE) {
+		return error;
+	}
+
+	deluge::model::sample::QoaHeaderInfo info{};
+	if (!deluge::model::sample::parseQoaHeader(headerBuf, reader->fileSize, info)) {
+		return Error::FILE_UNSUPPORTED;
+	}
+
+	auto* sample = static_cast<Sample*>(this);
+	numChannels = info.numChannels;
+	sample->isQoa = true;
+	sample->sampleRate = info.sampleRate;
+	sample->byteDepth = 2;
+	sample->rawDataFormat = RawDataFormat::NATIVE;
+	sample->lengthInSamples = info.totalSamples;
+	sample->audioDataStartPosBytes = 0;
+	sample->audioDataLengthBytes = static_cast<uint64_t>(info.totalSamples) * info.numChannels * 2ULL;
+	sample->qoaFrameSizeBytes = deluge::model::sample::qoaFrameSizeBytes(info.numChannels);
+	sample->qoaFileSizeBytes = reader->fileSize;
+	sample->workOutBitMask();
 
 	return Error::NONE;
 }

@@ -22,6 +22,7 @@
 #include "dsp/timestretch/time_stretcher.h"
 #include "io/debug/log.h"
 #include "memory/general_memory_allocator.h"
+#include "model/sample/qoa_decoder.h"
 #include "model/sample/sample_cache.h"
 #include "model/sample/sample_perc_cache_zone.h"
 #include "processing/engines/audio_engine.h"
@@ -517,6 +518,75 @@ doLoading:
 	if (numSamples <= 0) {
 		goto getOut; // This probably would have already been dealt with above - not quite sure
 	}
+	if (isQoa) {
+		int16_t qoaBuf[128 * 2];
+		do {
+			int32_t numSamplesThisChunk = std::min<int32_t>(numSamples, 128);
+			uint32_t chunkStartSample = reversed ? static_cast<uint32_t>(startPosSamples - numSamplesThisChunk + 1)
+			                                     : static_cast<uint32_t>(startPosSamples);
+			uint32_t decoded = deluge::model::sample::qoaDecodeSampleRange(this, chunkStartSample, numSamplesThisChunk, qoaBuf, false);
+			if (decoded < static_cast<uint32_t>(numSamplesThisChunk)) {
+				goto getOut;
+			}
+
+			uint8_t* percCacheNow;
+			if (percCacheDoneWithClusters) {
+				int32_t percClusterIndex = startPosSamples >> (Cluster::size_magnitude + kPercBufferReductionMagnitude);
+				if (percClusterIndex >= numPercCacheClusters) {
+					goto getOut;
+				}
+				if (!percCacheClusters[reversed][percClusterIndex]) {
+					percCacheClusters[reversed][percClusterIndex] = Cluster::create(
+					    reversed ? Cluster::Type::PERC_CACHE_REVERSED : Cluster::Type::PERC_CACHE_FORWARDS, false, this);
+					if (!percCacheClusters[reversed][percClusterIndex]) {
+						error = Error::INSUFFICIENT_RAM;
+						goto getOut;
+					}
+					percCacheClusters[reversed][percClusterIndex]->sample = this;
+					percCacheClusters[reversed][percClusterIndex]->clusterIndex = percClusterIndex;
+				}
+				timeStretcher->rememberPercCacheCluster(percCacheClusters[reversed][percClusterIndex]);
+				percCacheNow = (uint8_t*)percCacheClusters[reversed][percClusterIndex]->data - (percClusterIndex * Cluster::size);
+				int32_t posWithinPercClusterBig = startPosSamples & ((Cluster::size << kPercBufferReductionMagnitude) - 1);
+				int32_t samplesLeftThisDestCluster = reversed ? (posWithinPercClusterBig + 1)
+				                                              : ((Cluster::size << kPercBufferReductionMagnitude) - posWithinPercClusterBig);
+				numSamplesThisChunk = std::min(numSamplesThisChunk, samplesLeftThisDestCluster);
+			}
+			else {
+				percCacheNow = percCacheMemory[reversed];
+			}
+
+			numSamples -= numSamplesThisChunk;
+			percCacheZone->endPos += numSamplesThisChunk * playDirection;
+
+			int32_t idx = reversed ? (numSamplesThisChunk - 1) : 0;
+			for (int32_t n = 0; n < numSamplesThisChunk; n++, idx += playDirection) {
+				int32_t thisSampleRead = (static_cast<int32_t>(qoaBuf[idx * numChannels]) << 14);
+				if (numChannels == 2) {
+					thisSampleRead += (static_cast<int32_t>(qoaBuf[idx * numChannels + 1]) << 14);
+				}
+				int32_t angle = thisSampleRead - percCacheZone->lastSampleRead;
+				percCacheZone->lastSampleRead = thisSampleRead;
+				if (angle < 0) angle = -angle;
+				for (auto& pole : percCacheZone->angleLPFMem) {
+					pole += (angle - pole) >> 9;
+					angle = pole;
+				}
+				startPosSamples += playDirection;
+				int32_t posWithinPercPixel = startPosSamples & (kPercBufferReductionSize - 1);
+				if (posWithinPercPixel == (kPercBufferReductionSize >> 1) - reversed) {
+					int32_t difference = angle - percCacheZone->lastAngle;
+					if (difference < 0) difference = -difference;
+					int32_t percussiveness = ((uint64_t)difference * 262144 / std::max<int32_t>(1, angle)) >> 1;
+					percussiveness = getTanH<23>(percussiveness);
+					percCacheNow[startPosSamples >> kPercBufferReductionMagnitude] = percussiveness;
+				}
+				percCacheZone->lastAngle = angle;
+			}
+		} while (numSamples);
+		goto percCacheAfterLoop;
+	}
+
 	sourceBytePos = audioDataStartPosBytes + startPosSamples * bytesPerSample;
 
 	do {
@@ -674,6 +744,7 @@ doLoading:
 
 	} while (numSamples);
 
+percCacheAfterLoop:
 	percCacheZone->samplesAtStartWhichShouldBeReplaced =
 	    std::max<int32_t>(2048, // 2048 is fairly arbitrary
 	                      (percCacheZone->endPos - percCacheZone->startPos) * playDirection);
@@ -767,6 +838,32 @@ bool Sample::getAveragesForCrossfade(int32_t* totals, int32_t startBytePos, int3
 	if (endReadByte < (int32_t)(audioDataStartPosBytes - 1)
 	    || endReadByte > (int32_t)(audioDataStartPosBytes + audioDataLengthBytes)) {
 		return false;
+	}
+
+	if (isQoa) {
+		int16_t qoaBuf[256 * 2];
+		for (int32_t i = 0; i < TimeStretch::Crossfade::kNumMovingAverages; i++) {
+			int32_t numSamplesLeftThisAverage = lengthToAverageEach;
+			totals[i] = 0;
+			while (numSamplesLeftThisAverage > 0) {
+				int32_t chunk = std::min<int32_t>(numSamplesLeftThisAverage, 256);
+				int32_t sPos = (readByte - static_cast<int32_t>(audioDataStartPosBytes)) / bytesPerSample;
+				if (sPos < 0 || sPos >= static_cast<int32_t>(lengthInSamples)) return false;
+				uint32_t startS = (playDirection == -1) ? static_cast<uint32_t>(std::max<int32_t>(0, sPos - chunk + 1)) : static_cast<uint32_t>(sPos);
+				uint32_t actualChunk = (playDirection == -1) ? static_cast<uint32_t>(sPos - static_cast<int32_t>(startS) + 1) : static_cast<uint32_t>(chunk);
+				if (deluge::model::sample::qoaDecodeSampleRange(this, startS, actualChunk, qoaBuf, false) < actualChunk) {
+					return false;
+				}
+				int32_t idx = (playDirection == -1) ? static_cast<int32_t>(actualChunk - 1) : 0;
+				for (uint32_t n = 0; n < actualChunk; n++, idx += playDirection) {
+					totals[i] += qoaBuf[idx * numChannelsNow];
+					if (numChannelsNow == 2) totals[i] += qoaBuf[idx * numChannelsNow + 1];
+				}
+				readByte += static_cast<int32_t>(actualChunk) * bytesPerSample * playDirection;
+				numSamplesLeftThisAverage -= static_cast<int32_t>(actualChunk);
+			}
+		}
+		return true;
 	}
 
 	for (int32_t i = 0; i < TimeStretch::Crossfade::kNumMovingAverages; i++) {
@@ -1031,7 +1128,33 @@ int32_t Sample::getFirstClusterIndexWithAudioData() {
 	return audioDataStartPosBytes >> Cluster::size_magnitude;
 }
 
+int32_t Sample::qoaSampleToClusterIndex(uint64_t sampleIndex) const {
+	uint64_t frameIdx = sampleIndex / deluge::model::sample::kQoaFrameLen;
+	uint64_t sliceIdx = (sampleIndex % deluge::model::sample::kQoaFrameLen) / deluge::model::sample::kQoaSliceLen;
+	uint64_t fileOffset = deluge::model::sample::kQoaFileHeaderSize + frameIdx * qoaFrameSizeBytes
+	                      + deluge::model::sample::kQoaFrameHeaderSize + 16ULL * numChannels + sliceIdx * 8ULL * numChannels;
+	if (fileOffset >= qoaFileSizeBytes && qoaFileSizeBytes > 0) {
+		fileOffset = qoaFileSizeBytes - 1;
+	}
+	return static_cast<int32_t>(fileOffset >> Cluster::size_magnitude);
+}
+
+int32_t Sample::qoaByteToClusterIndex(int64_t bytePos) const {
+	if (!isQoa) {
+		return static_cast<int32_t>(bytePos >> Cluster::size_magnitude);
+	}
+	int64_t relBytes = bytePos - static_cast<int64_t>(audioDataStartPosBytes);
+	if (relBytes <= 0) {
+		return 0;
+	}
+	uint64_t sampleIdx = static_cast<uint64_t>(relBytes) / (static_cast<uint64_t>(numChannels) * byteDepth);
+	return qoaSampleToClusterIndex(sampleIdx);
+}
+
 int32_t Sample::getFirstClusterIndexWithNoAudioData() {
+	if (isQoa) {
+		return clusters.getNumElements();
+	}
 	uint32_t clusterIndex =
 	    ((audioDataStartPosBytes + audioDataLengthBytes - 1) >> Cluster::size_magnitude) + 1; // Rounds up
 	if (clusterIndex > clusters.getNumElements()) {
@@ -1360,6 +1483,68 @@ startAgain:
 	D_PRINTLN("doublings:  %d", lengthDoublings);
 #endif
 
+	if (isQoa) {
+		uint32_t curSample = (beginningOffsetForPitchDetection - audioDataStartPosBytes) / (numChannels * byteDepth);
+		int32_t biggestValueFound = 0;
+		int32_t writeIndex = 0;
+		int32_t count = 0;
+		int32_t lengthDoublingsNow = lengthDoublings + (numChannels == 2 ? 1 : 0);
+		int16_t qoaBuf[256 * 2];
+		uint32_t bufStart = 0, bufCount = 0;
+		while (writeIndex < kPitchDetectWindowSize && curSample < lengthInSamples) {
+			int32_t thisValue = 0;
+			int32_t samplesPerBin = (1 << lengthDoublings);
+			for (int32_t i = 0; i < samplesPerBin && curSample < lengthInSamples; i++) {
+				if (!(count & 255)) AudioEngine::routineWithClusterLoading();
+				count++;
+				if (curSample < bufStart || curSample >= bufStart + bufCount) {
+					bufStart = curSample;
+					bufCount = deluge::model::sample::qoaDecodeSampleRange(this, bufStart, 256, qoaBuf, true);
+					if (bufCount == 0) { delugeDealloc(fftInput); return 0; }
+				}
+				uint32_t localIdx = (curSample - bufStart) * numChannels;
+				int32_t sL = static_cast<int32_t>(qoaBuf[localIdx]) << 16;
+				thisValue += (sL >> lengthDoublingsNow);
+				if (numChannels == 2) {
+					int32_t sR = static_cast<int32_t>(qoaBuf[localIdx + 1]) << 16;
+					thisValue += (sR >> lengthDoublingsNow);
+				}
+				curSample++;
+				if (!beginningOffsetForPitchDetectionFound) {
+					int32_t absVal = sL < 0 ? -sL : sL;
+					if (absVal > biggestValueFound) biggestValueFound = absVal;
+					if (absVal >= startValueThreshold) {
+						beginningOffsetForPitchDetectionFound = true;
+						uint32_t targetS = curSample + (sampleRate >> 2);
+						uint32_t maxS = (lengthInSamples > (kPitchDetectWindowSize << lengthDoublings))
+						                    ? static_cast<uint32_t>(lengthInSamples - (kPitchDetectWindowSize << lengthDoublings))
+						                    : 0;
+						targetS = std::min(targetS, maxS);
+						curSample = std::max(curSample, targetS);
+						beginningOffsetForPitchDetection = audioDataStartPosBytes + curSample * numChannels * byteDepth;
+					}
+				}
+			}
+			if (beginningOffsetForPitchDetectionFound) {
+				int32_t hanningValue = interpolateTableSigned(writeIndex, kPitchDetectWindowSizeMagnitude, hanningWindow, 8);
+				fftInput[writeIndex] = multiply_32x32_rshift32_rounded(thisValue, hanningValue) >> 12;
+				writeIndex++;
+			}
+		}
+		if (!beginningOffsetForPitchDetectionFound) {
+			if (!doingSecondPassWithReducedThreshold && biggestValueFound >= (1 << (31 - 9))) {
+				doingSecondPassWithReducedThreshold = true;
+				startValueThreshold = biggestValueFound >> 4;
+				curSample = (beginningOffsetForPitchDetection - audioDataStartPosBytes) / (numChannels * byteDepth);
+				goto startAgain;
+			}
+			delugeDealloc(fftInput);
+			return 0;
+		}
+		while (writeIndex < kPitchDetectWindowSize) { fftInput[writeIndex++] = 0; }
+	}
+	else {
+
 	// Load the sample into memory
 	int32_t currentOffset = beginningOffsetForPitchDetection;
 	uint32_t currentClusterIndex = currentOffset >> Cluster::size_magnitude;
@@ -1505,6 +1690,7 @@ doneReading:
 	while (writeIndex < kPitchDetectWindowSize) {
 		fftInput[writeIndex] = 0;
 		writeIndex++;
+	}
 	}
 
 	AudioEngine::routineWithClusterLoading();
@@ -1682,7 +1868,8 @@ doneReading:
 			D_PRINT(", ");
 		}
 #endif
-		goto getOut;
+		delugeDealloc(fftInput);
+		return 0;
 	}
 
 	float fundamentalPeriod = (float)kPitchDetectWindowSize / bestFundamentalIndex;
@@ -1750,6 +1937,13 @@ int32_t Sample::getValueSpan() {
 }
 
 void Sample::finalizeAfterLoad(uint32_t fileSize) {
+	if (isQoa) {
+		qoaFileSizeBytes = fileSize;
+		uint32_t bytesPerSample = byteDepth * numChannels;
+		audioDataLengthBytes = lengthInSamples * bytesPerSample;
+		workOutBitMask();
+		return;
+	}
 
 	audioDataLengthBytes = std::min<uint64_t>(audioDataLengthBytes, fileSize - audioDataStartPosBytes);
 
