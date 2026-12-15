@@ -20,6 +20,9 @@
 #include "definitions_cxx.hpp"
 #include "dsp/filter/hpladder.h"
 #include "dsp/filter/lpladder.h"
+#include "dsp/filter/comb.h"
+#include "dsp/filter/morph.h"
+#include "dsp/filter/ms20.h"
 #include "dsp/filter/svf.h"
 #include "model/mod_controllable/filters/filter_config.h"
 #include "util/fixedpoint.h"
@@ -31,13 +34,19 @@ namespace deluge::dsp::filter {
 
 union LowPass {
 	LpLadderFilter ladder;
+	MS20Filter ms20;
 	SVFilter svf;
+	CombFilter comb;
+	MorphFilter morph;
 	LowPass() {}
 };
 
 union HighPass {
 	HpLadderFilter ladder;
+	MS20Filter ms20;
 	SVFilter svf;
+	CombFilter comb;
+	MorphFilter morph;
 	HighPass() {}
 };
 

@@ -772,7 +772,8 @@ void GlobalEffectable::setupFilterSetConfig(int32_t* postFXVolume, ParamManager*
 	    getFinalParameterValueLinear(paramNeutralValues[params::LOCAL_HPF_MORPH],
 	                                 cableToExpParamShortcut(unpatchedParams->getValue(params::UNPATCHED_HPF_MORPH)));
 
-	bool doLPF = (lpfMode == FilterMode::TRANSISTOR_24DB_DRIVE
+	bool doLPF = (lpfMode == FilterMode::TRANSISTOR_24DB_DRIVE || lpfMode == FilterMode::MS20_LPF
+	              || lpfMode == FilterMode::COMB || lpfMode == FilterMode::MORPH
 	              || unpatchedParams->getValue(params::UNPATCHED_LPF_FREQ) < 2147483602
 	              || unpatchedParams->getValue(params::UNPATCHED_LPF_MORPH) > NEGATIVE_ONE_Q31);
 	bool doHPF = unpatchedParams->getValue(params::UNPATCHED_HPF_FREQ) > NEGATIVE_ONE_Q31
