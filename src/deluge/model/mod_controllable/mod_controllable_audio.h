@@ -20,6 +20,7 @@
 #include "definitions_cxx.hpp"
 #include "deluge/dsp/granular/GranularProcessor.h"
 #include "dsp/compressor/rms_feedback.h"
+#include "dsp/gate/noise_gate.h"
 #include "dsp/delay/delay.h"
 #include "dsp/stereo_sample.h"
 #include "hid/button.h"
@@ -113,6 +114,7 @@ public:
 	ModFXType modFXType_;
 	ModFXProcessor modfx{};
 	RMSFeedbackCompressor compressor;
+	deluge::dsp::NoiseGate gate;
 	GranularProcessor* grainFX{nullptr};
 
 	uint32_t lowSampleRatePos{};

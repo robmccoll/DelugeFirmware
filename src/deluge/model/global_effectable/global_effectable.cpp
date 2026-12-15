@@ -1162,7 +1162,7 @@ void GlobalEffectable::processFXForGlobalEffectable(std::span<StereoSample> buff
 	// TODO: this saves a tiny amount of memory at the cost of needing allocations during the audio render cycle...
 	// seems kinda dumb
 	if (util::one_of(modFXTypeNow, {ModFXType::CHORUS_STEREO, ModFXType::CHORUS, ModFXType::FLANGER, ModFXType::WARBLE,
-	                                ModFXType::DIMENSION})) {
+	                                ModFXType::DIMENSION, ModFXType::TAPE, ModFXType::VINYL})) {
 		modfx.setupBuffer();
 		disableGrain();
 	}
@@ -1194,6 +1194,8 @@ deluge::vector<std::string_view> getModNames() {
 	    l10n::getView(STRING_FOR_WARBLE),
 	    l10n::getView(STRING_FOR_DIMENSION), //<
 	    l10n::getView(STRING_FOR_GRAIN),     //<
+	    l10n::getView(STRING_FOR_TAPE),      //<
+	    l10n::getView(STRING_FOR_VINYL),     //<
 	};
 }
 
@@ -1210,6 +1212,32 @@ const char* getParamName(ModFXType type, ModFXParam param, bool shortName) {
 			return l10n::get(shortName ? STRING_FOR_GRAIN_RANDOMNESS_SHORT : STRING_FOR_GRAIN_RANDOMNESS);
 		case ModFXParam::OFFSET:
 			return l10n::get(shortName ? STRING_FOR_GRAIN_DENSITY_SHORT : STRING_FOR_GRAIN_DENSITY);
+		default:
+			return l10n::get(STRING_FOR_NONE);
+		}
+	}
+
+	case ModFXType::TAPE: {
+		switch (param) {
+		case ModFXParam::DEPTH:
+			return l10n::get(shortName ? STRING_FOR_DEPTH_SHORT : STRING_FOR_DEPTH);
+		case ModFXParam::FEEDBACK:
+			return l10n::get(STRING_FOR_SATURATION);
+		case ModFXParam::OFFSET:
+			return l10n::get(shortName ? STRING_FOR_TONE_SHORT : STRING_FOR_TONE);
+		default:
+			return l10n::get(STRING_FOR_NONE);
+		}
+	}
+
+	case ModFXType::VINYL: {
+		switch (param) {
+		case ModFXParam::DEPTH:
+			return l10n::get(shortName ? STRING_FOR_VINYL_CRACKLE_SHORT : STRING_FOR_VINYL_CRACKLE);
+		case ModFXParam::FEEDBACK:
+			return l10n::get(shortName ? STRING_FOR_VINYL_HISS_SHORT : STRING_FOR_VINYL_HISS);
+		case ModFXParam::OFFSET:
+			return l10n::get(shortName ? STRING_FOR_VINYL_WARP_SHORT : STRING_FOR_VINYL_WARP);
 		default:
 			return l10n::get(STRING_FOR_NONE);
 		}
@@ -1248,6 +1276,10 @@ const char* modFXToString(ModFXType type) {
 		return l10n::get(STRING_FOR_GRAIN);
 	case ModFXType::WARBLE:
 		return l10n::get(STRING_FOR_WARBLE);
+	case ModFXType::TAPE:
+		return l10n::get(STRING_FOR_TAPE);
+	case ModFXType::VINYL:
+		return l10n::get(STRING_FOR_VINYL);
 	default:
 		return l10n::get(STRING_FOR_DISABLED);
 	}

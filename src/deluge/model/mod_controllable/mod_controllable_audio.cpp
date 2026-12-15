@@ -21,6 +21,7 @@
 #include "deluge/dsp/granular/GranularProcessor.h"
 #include "deluge/model/settings/runtime_feature_settings.h"
 #include "dsp/stereo_sample.h"
+#include "dsp/util.hpp"
 #include "gui/l10n/l10n.h"
 #include "gui/ui/ui.h"
 #include "gui/views/automation_view.h"
@@ -137,6 +138,10 @@ void ModControllableAudio::initParams(ParamManager* paramManager) {
 
 	unpatchedParams->params[params::UNPATCHED_SIDECHAIN_SHAPE].setCurrentValueBasicForSetup(-601295438);
 	unpatchedParams->params[params::UNPATCHED_COMPRESSOR_THRESHOLD].setCurrentValueBasicForSetup(0);
+	unpatchedParams->params[params::UNPATCHED_GATE_THRESHOLD].setCurrentValueBasicForSetup(-2147483648);
+	unpatchedParams->params[params::UNPATCHED_GATE_ATTACK].setCurrentValueBasicForSetup(-2147483648);
+	unpatchedParams->params[params::UNPATCHED_GATE_RELEASE].setCurrentValueBasicForSetup(0);
+	unpatchedParams->params[params::UNPATCHED_BUS_FOLD].setCurrentValueBasicForSetup(-2147483648);
 }
 
 bool ModControllableAudio::hasBassAdjusted(ParamManager* paramManager) {
@@ -154,6 +159,18 @@ void ModControllableAudio::processFX(std::span<StereoSample> buffer, ModFXType m
                                      ParamManager* paramManager, bool anySoundComingIn, q31_t reverbSendAmount) {
 
 	UnpatchedParamSet* unpatchedParams = paramManager->getUnpatchedParamSet();
+
+	// Noise Gate (pre-ModFX/Delay/Reverb so time-based tails ring out naturally) --------------
+	q31_t gateThresh = unpatchedParams->getValue(params::UNPATCHED_GATE_THRESHOLD);
+	gate.setThreshold(gateThresh);
+	if (gate.isEnabled()) {
+		gate.setAttack(unpatchedParams->getValue(params::UNPATCHED_GATE_ATTACK));
+		gate.setRelease(unpatchedParams->getValue(params::UNPATCHED_GATE_RELEASE));
+		gate.process(buffer);
+	}
+	else {
+		gate.reset();
+	}
 
 	// Mod FX -----------------------------------------------------------------------------------
 	if (modFXType == ModFXType::GRAIN) {
@@ -278,6 +295,15 @@ bool ModControllableAudio::isSRREnabled(ParamManager* paramManager) {
 
 void ModControllableAudio::processSRRAndBitcrushing(std::span<StereoSample> buffer, int32_t* postFXVolume,
                                                     ParamManager* paramManager) {
+	q31_t busFold = paramManager->getUnpatchedParamSet()->getValue(params::UNPATCHED_BUS_FOLD);
+	if (busFold > -2147482624) {
+		q31_t foldAmount = (busFold >> 1) + 1073741824;
+		if (foldAmount > 0) {
+			auto* start = reinterpret_cast<q31_t*>(buffer.data());
+			dsp::foldBufferPolyApproximation(start, start + buffer.size() * 2, foldAmount);
+		}
+	}
+
 	uint32_t bitCrushMaskForSRR = 0xFFFFFFFF;
 
 	bool srrEnabled = isSRREnabled(paramManager);
@@ -503,6 +529,14 @@ void ModControllableAudio::writeParamAttributesToFile(Serializer& writer, ParamM
 	// Community Firmware parameters (always write them after the official ones, just before closing the parent tag)
 	unpatchedParams->writeParamAsAttribute(writer, "compressorThreshold", params::UNPATCHED_COMPRESSOR_THRESHOLD,
 	                                       writeAutomation, false, valuesForOverride);
+	unpatchedParams->writeParamAsAttribute(writer, "gateThreshold", params::UNPATCHED_GATE_THRESHOLD, writeAutomation,
+	                                       false, valuesForOverride);
+	unpatchedParams->writeParamAsAttribute(writer, "gateAttack", params::UNPATCHED_GATE_ATTACK, writeAutomation, false,
+	                                       valuesForOverride);
+	unpatchedParams->writeParamAsAttribute(writer, "gateRelease", params::UNPATCHED_GATE_RELEASE, writeAutomation, false,
+	                                       valuesForOverride);
+	unpatchedParams->writeParamAsAttribute(writer, "busWaveFold", params::UNPATCHED_BUS_FOLD, writeAutomation, false,
+	                                       valuesForOverride);
 
 	unpatchedParams->writeParamAsAttribute(writer, "arpeggiatorGate", params::UNPATCHED_ARP_GATE, writeAutomation);
 	unpatchedParams->writeParamAsAttribute(writer, "noteProbability", params::UNPATCHED_NOTE_PROBABILITY,
@@ -614,6 +648,24 @@ bool ModControllableAudio::readParamTagFromFile(Deserializer& reader, char const
 		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_COMPRESSOR_THRESHOLD,
 		                           readAutomationUpToPos);
 		reader.exitTag("compressorThreshold");
+	}
+	else if (!strcmp(tagName, "gateThreshold")) {
+		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_GATE_THRESHOLD,
+		                           readAutomationUpToPos);
+		reader.exitTag("gateThreshold");
+	}
+	else if (!strcmp(tagName, "gateAttack")) {
+		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_GATE_ATTACK, readAutomationUpToPos);
+		reader.exitTag("gateAttack");
+	}
+	else if (!strcmp(tagName, "gateRelease")) {
+		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_GATE_RELEASE,
+		                           readAutomationUpToPos);
+		reader.exitTag("gateRelease");
+	}
+	else if (!strcmp(tagName, "busWaveFold")) {
+		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_BUS_FOLD, readAutomationUpToPos);
+		reader.exitTag("busWaveFold");
 	}
 
 	// Arpeggiator stuff

@@ -894,6 +894,10 @@ char const* fxTypeToString(ModFXType fxType) {
 
 	case ModFXType::PHASER:
 		return "phaser";
+	case ModFXType::TAPE:
+		return "tape";
+	case ModFXType::VINYL:
+		return "vinyl";
 
 	default:
 		return "none";
@@ -921,6 +925,12 @@ ModFXType stringToFXType(char const* string) {
 	}
 	else if (!strcmp(string, "phaser")) {
 		return ModFXType::PHASER;
+	}
+	else if (!strcmp(string, "tape")) {
+		return ModFXType::TAPE;
+	}
+	else if (!strcmp(string, "vinyl")) {
+		return ModFXType::VINYL;
 	}
 	else {
 		return ModFXType::NONE;

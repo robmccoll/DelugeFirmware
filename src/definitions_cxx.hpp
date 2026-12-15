@@ -414,9 +414,11 @@ enum class ModFXType : uint8_t {
 	CHORUS_STEREO,
 	WARBLE,
 	DIMENSION,
-	GRAIN, // Look below if you want to add another one
+	GRAIN,
+	TAPE,
+	VINYL, // Look below if you want to add another one
 };
-constexpr int32_t kNumModFXTypes = util::to_underlying(ModFXType::GRAIN) + 1;
+constexpr int32_t kNumModFXTypes = util::to_underlying(ModFXType::VINYL) + 1;
 
 enum class SynthMode : uint8_t {
 	SUBTRACTIVE,
