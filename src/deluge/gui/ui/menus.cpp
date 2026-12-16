@@ -125,6 +125,7 @@
 #include "gui/menu_item/mod_fx/rate.h"
 #include "gui/menu_item/mod_fx/rate_unpatched.h"
 #include "gui/menu_item/mod_fx/type.h"
+#include "gui/menu_item/mod_fx/slot_menus.h"
 #include "gui/menu_item/noise/mode.h"
 #include "gui/menu_item/modulator/destination.h"
 #include "gui/menu_item/modulator/transpose.h"
@@ -481,6 +482,18 @@ PLACE_SDRAM_BSS mod_fx::Depth_Patched modFXDepthMenu{STRING_FOR_DEPTH, STRING_FO
 PLACE_SDRAM_BSS mod_fx::Offset modFXOffsetMenu{STRING_FOR_OFFSET, STRING_FOR_MODFX_OFFSET,
                                                params::UNPATCHED_MOD_FX_OFFSET};
 
+PLACE_SDRAM_BSS mod_fx::SlotType modFX2TypeMenu{STRING_FOR_TYPE, 1};
+PLACE_SDRAM_BSS mod_fx::SlotParam modFX2DepthMenu{STRING_FOR_DEPTH, 1, false};
+PLACE_SDRAM_BSS mod_fx::SlotParam modFX2RateMenu{STRING_FOR_RATE, 1, true};
+PLACE_SDRAM_BSS Submenu modFX2Menu{STRING_FOR_MOD_FX_2, {&modFX2TypeMenu, &modFX2DepthMenu, &modFX2RateMenu}};
+
+PLACE_SDRAM_BSS mod_fx::SlotType modFX3TypeMenu{STRING_FOR_TYPE, 2};
+PLACE_SDRAM_BSS mod_fx::SlotParam modFX3DepthMenu{STRING_FOR_DEPTH, 2, false};
+PLACE_SDRAM_BSS mod_fx::SlotParam modFX3RateMenu{STRING_FOR_RATE, 2, true};
+PLACE_SDRAM_BSS Submenu modFX3Menu{STRING_FOR_MOD_FX_3, {&modFX3TypeMenu, &modFX3DepthMenu, &modFX3RateMenu}};
+
+PLACE_SDRAM_BSS mod_fx::FXOrderMenu fxOrderMenu{STRING_FOR_FX_ORDER};
+
 PLACE_SDRAM_BSS submenu::ModFxHorizontalMenu modFXMenu{
     STRING_FOR_MOD_FX,
     {
@@ -489,6 +502,9 @@ PLACE_SDRAM_BSS submenu::ModFxHorizontalMenu modFXMenu{
         &modFXRateMenu,
         &modFXFeedbackMenu,
         &modFXOffsetMenu,
+        &fxOrderMenu,
+        &modFX2Menu,
+        &modFX3Menu,
     },
 };
 

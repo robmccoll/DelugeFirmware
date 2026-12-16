@@ -94,6 +94,13 @@ void ModControllableAudio::cloneFrom(ModControllableAudio* other) {
 	clippingAmount = other->clippingAmount;
 	noiseMode_ = other->noiseMode_;
 	modFXType_ = other->modFXType_;
+	modFX2Type_ = other->modFX2Type_;
+	modFX3Type_ = other->modFX3Type_;
+	modFX2Depth_ = other->modFX2Depth_;
+	modFX2Rate_ = other->modFX2Rate_;
+	modFX3Depth_ = other->modFX3Depth_;
+	modFX3Rate_ = other->modFX3Rate_;
+	fxOrder_ = other->fxOrder_;
 	bassFreq = other->bassFreq; // Eventually, these shouldn't be variables like this
 	trebleFreq = other->trebleFreq;
 	filterRoute = other->filterRoute;
@@ -174,46 +181,66 @@ void ModControllableAudio::processFX(std::span<StereoSample> buffer, ModFXType m
 		gate.reset();
 	}
 
-	// Mod FX -----------------------------------------------------------------------------------
-	if (modFXType == ModFXType::GRAIN) {
-		processGrainFX(buffer, modFXRate, modFXDepth, postFXVolume, unpatchedParams, anySoundComingIn,
-		               reverbSendAmount);
+	auto runModFX1 = [&]() {
+		if (modFXType == ModFXType::GRAIN) {
+			processGrainFX(buffer, modFXRate, modFXDepth, postFXVolume, unpatchedParams, anySoundComingIn,
+			               reverbSendAmount);
+		}
+		else {
+			int32_t modOff = getGlobalModParam(params::GLOBAL_MOD_FX_OFFSET);
+			int32_t modFbk = getGlobalModParam(params::GLOBAL_MOD_FX_FEEDBACK);
+			modfx.processModFX(buffer, modFXType, modFXRate, modFXDepth, postFXVolume, unpatchedParams, anySoundComingIn, modOff, modFbk);
+		}
+	};
+
+	auto runModFX23 = [&]() {
+		if (modFX2Type_ != ModFXType::NONE) {
+			modfx2.processModFX(buffer, modFX2Type_, modFX2Rate_, modFX2Depth_, postFXVolume, unpatchedParams, anySoundComingIn);
+		}
+		if (modFX3Type_ != ModFXType::NONE) {
+			modfx3.processModFX(buffer, modFX3Type_, modFX3Rate_, modFX3Depth_, postFXVolume, unpatchedParams, anySoundComingIn);
+		}
+	};
+
+	auto runEQ = [&]() {
+		bool thisDoBass = hasBassAdjusted(paramManager);
+		bool thisDoTreble = hasTrebleAdjusted(paramManager);
+		int32_t positive = (unpatchedParams->getValue(params::UNPATCHED_BASS) >> 1) + 1073741824;
+		int32_t bassAmount = (multiply_32x32_rshift32_rounded(positive, positive) << 1) - 536870912;
+		positive = (unpatchedParams->getValue(params::UNPATCHED_TREBLE) >> 1) + 1073741824;
+		int32_t trebleAmount = multiply_32x32_rshift32_rounded(positive, positive) << 1;
+
+		if (thisDoBass || thisDoTreble) {
+			if (thisDoBass) {
+				bassFreq = getExp(120000000, (unpatchedParams->getValue(params::UNPATCHED_BASS_FREQ) >> 5) * 6);
+			}
+			if (thisDoTreble) {
+				trebleFreq = getExp(700000000, (unpatchedParams->getValue(params::UNPATCHED_TREBLE_FREQ) >> 5) * 6);
+			}
+			for (StereoSample& sample : buffer) {
+				doEQ(thisDoBass, thisDoTreble, &sample.l, &sample.r, bassAmount, trebleAmount);
+			}
+		}
+	};
+
+	if (fxOrder_ == FXOrder::DLY_PRE_MOD) {
+		delay.process(buffer, delayWorkingState);
+		runModFX1();
+		runModFX23();
+		runEQ();
+	}
+	else if (fxOrder_ == FXOrder::SPLIT_DLY) {
+		runModFX1();
+		delay.process(buffer, delayWorkingState);
+		runModFX23();
+		runEQ();
 	}
 	else {
-		int32_t modOff = getGlobalModParam(params::GLOBAL_MOD_FX_OFFSET);
-		int32_t modFbk = getGlobalModParam(params::GLOBAL_MOD_FX_FEEDBACK);
-		modfx.processModFX(buffer, modFXType, modFXRate, modFXDepth, postFXVolume, unpatchedParams, anySoundComingIn, modOff, modFbk);
+		runModFX1();
+		runModFX23();
+		runEQ();
+		delay.process(buffer, delayWorkingState);
 	}
-
-	// EQ -------------------------------------------------------------------------------------
-	bool thisDoBass = hasBassAdjusted(paramManager);
-	bool thisDoTreble = hasTrebleAdjusted(paramManager);
-
-	// Bass. No-change represented by 0. Off completely represented by -536870912
-	int32_t positive = (unpatchedParams->getValue(params::UNPATCHED_BASS) >> 1) + 1073741824;
-	int32_t bassAmount = (multiply_32x32_rshift32_rounded(positive, positive) << 1) - 536870912;
-
-	// Treble. No-change represented by 536870912
-	positive = (unpatchedParams->getValue(params::UNPATCHED_TREBLE) >> 1) + 1073741824;
-	int32_t trebleAmount = multiply_32x32_rshift32_rounded(positive, positive) << 1;
-
-	if (thisDoBass || thisDoTreble) {
-
-		if (thisDoBass) {
-			bassFreq = getExp(120000000, (unpatchedParams->getValue(params::UNPATCHED_BASS_FREQ) >> 5) * 6);
-		}
-
-		if (thisDoTreble) {
-			trebleFreq = getExp(700000000, (unpatchedParams->getValue(params::UNPATCHED_TREBLE_FREQ) >> 5) * 6);
-		}
-
-		for (StereoSample& sample : buffer) {
-			doEQ(thisDoBass, thisDoTreble, &sample.l, &sample.r, bassAmount, trebleAmount);
-		}
-	}
-
-	// Delay ----------------------------------------------------------------------------------
-	delay.process(buffer, delayWorkingState);
 }
 void ModControllableAudio::processGrainFX(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
                                           int32_t* postFXVolume, UnpatchedParamSet* unpatchedParams,
@@ -440,6 +467,19 @@ void ModControllableAudio::writeAttributesToFile(Serializer& writer) {
 		writer.writeAttribute("noiseMode", (char*)noiseModeToString(noiseMode_));
 	}
 	writer.writeAttribute("modFXType", (char*)fxTypeToString(modFXType_));
+	if (modFX2Type_ != ModFXType::NONE) {
+		writer.writeAttribute("modFX2Type", (char*)fxTypeToString(modFX2Type_));
+		writer.writeAttribute("modFX2Depth", modFX2Depth_);
+		writer.writeAttribute("modFX2Rate", modFX2Rate_);
+	}
+	if (modFX3Type_ != ModFXType::NONE) {
+		writer.writeAttribute("modFX3Type", (char*)fxTypeToString(modFX3Type_));
+		writer.writeAttribute("modFX3Depth", modFX3Depth_);
+		writer.writeAttribute("modFX3Rate", modFX3Rate_);
+	}
+	if (fxOrder_ != FXOrder::MOD_PRE_DLY) {
+		writer.writeAttribute("fxOrder", static_cast<int32_t>(fxOrder_));
+	}
 	writer.writeAttribute("lpfMode", (char*)lpfTypeToString(lpfMode));
 	// Community Firmware parameters (always write them after the official ones, just before closing the parent tag)
 	writer.writeAttribute("hpfMode", (char*)lpfTypeToString(hpfMode));
@@ -1575,6 +1615,30 @@ void ModControllableAudio::clearModFXMemory() {
 	else if (modFXType_ != ModFXType::NONE) {
 		modfx.resetMemory();
 	}
+	if (modFX2Type_ != ModFXType::NONE) {
+		modfx2.resetMemory();
+	}
+	if (modFX3Type_ != ModFXType::NONE) {
+		modfx3.resetMemory();
+	}
+}
+
+bool ModControllableAudio::setModFXSlotType(uint8_t slot, ModFXType newType) {
+	ModFXType& targetType = (slot == 1) ? modFX2Type_ : modFX3Type_;
+	ModFXProcessor& targetProc = (slot == 1) ? modfx2 : modfx3;
+	targetType = newType;
+	if (newType == ModFXType::NONE) {
+		targetProc.disableBuffer();
+		return true;
+	}
+	if (newType == ModFXType::CHORUS || newType == ModFXType::CHORUS_STEREO || newType == ModFXType::FLANGER
+	    || newType == ModFXType::WARBLE || newType == ModFXType::DIMENSION) {
+		targetProc.setupBuffer();
+	}
+	else {
+		targetProc.resetMemory();
+	}
+	return true;
 }
 
 bool ModControllableAudio::setModFXType(ModFXType newType) {

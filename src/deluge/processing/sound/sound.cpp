@@ -847,6 +847,35 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
 		}
 		reader.exitTag("modFXType");
 	}
+	else if (!strcmp(tagName, "modFX2Type")) {
+		setModFXSlotType(1, stringToFXType(reader.readTagOrAttributeValue()));
+		reader.exitTag("modFX2Type");
+	}
+	else if (!strcmp(tagName, "modFX2Depth")) {
+		modFX2Depth_ = reader.readTagOrAttributeValueInt();
+		reader.exitTag("modFX2Depth");
+	}
+	else if (!strcmp(tagName, "modFX2Rate")) {
+		modFX2Rate_ = reader.readTagOrAttributeValueInt();
+		reader.exitTag("modFX2Rate");
+	}
+	else if (!strcmp(tagName, "modFX3Type")) {
+		setModFXSlotType(2, stringToFXType(reader.readTagOrAttributeValue()));
+		reader.exitTag("modFX3Type");
+	}
+	else if (!strcmp(tagName, "modFX3Depth")) {
+		modFX3Depth_ = reader.readTagOrAttributeValueInt();
+		reader.exitTag("modFX3Depth");
+	}
+	else if (!strcmp(tagName, "modFX3Rate")) {
+		modFX3Rate_ = reader.readTagOrAttributeValueInt();
+		reader.exitTag("modFX3Rate");
+	}
+	else if (!strcmp(tagName, "fxOrder")) {
+		int32_t v = reader.readTagOrAttributeValueInt();
+		fxOrder_ = (v >= 0 && v <= 2) ? static_cast<FXOrder>(v) : FXOrder::MOD_PRE_DLY;
+		reader.exitTag("fxOrder");
+	}
 
 	else if (!strcmp(tagName, "fx")) {
 		while (*(tagName = reader.readNextTagOrAttributeName())) {
@@ -2222,7 +2251,7 @@ void Sound::reassessRenderSkippingStatus(ModelStackWithSoundFlags* modelStack, b
 		if (skippingStatusNow) {
 
 			// We wanna start, skipping, but if MOD fx are on...
-			if ((modFXType_ != ModFXType::NONE) || compressor.getThreshold() > 0) {
+			if ((modFXType_ != ModFXType::NONE) || (modFX2Type_ != ModFXType::NONE) || (modFX3Type_ != ModFXType::NONE) || compressor.getThreshold() > 0) {
 
 				// If we didn't start the wait-time yet, start it now
 				if (!startSkippingRenderingAtTime) {

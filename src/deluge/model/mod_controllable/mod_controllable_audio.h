@@ -114,7 +114,17 @@ public:
 	NoiseMode noiseMode_{NoiseMode::STANDARD};
 	virtual int32_t getGlobalModParam(int32_t /*paramId*/) const { return 0; }
 	ModFXType modFXType_;
+	ModFXType modFX2Type_{ModFXType::NONE};
+	ModFXType modFX3Type_{ModFXType::NONE};
+	int32_t modFX2Depth_{1 << 30};
+	int32_t modFX2Rate_{0};
+	int32_t modFX3Depth_{1 << 30};
+	int32_t modFX3Rate_{0};
+	FXOrder fxOrder_{FXOrder::MOD_PRE_DLY};
 	ModFXProcessor modfx{};
+	ModFXProcessor modfx2{};
+	ModFXProcessor modfx3{};
+	bool setModFXSlotType(uint8_t slot, ModFXType newType);
 	RMSFeedbackCompressor compressor;
 	deluge::dsp::NoiseGate gate;
 	GranularProcessor* grainFX{nullptr};
