@@ -24,7 +24,7 @@
 namespace deluge::dsp::filter {
 
 /// Resonant feedback comb filter with linear-interpolated fractional delay,
-/// feedback damping, and morphable polarity (+feedback -> 0 -> -feedback).
+/// adaptive 1-pole LP damping, DC-blocking HPF, and morphable polarity (+feedback -> 0 -> -feedback).
 class CombFilter : public Filter<CombFilter> {
 public:
 	static constexpr uint32_t kMaxDelay = 512; // ~86 Hz fundamental at 44.1 kHz
@@ -38,6 +38,8 @@ public:
 		std::memset(buf, 0, sizeof(buf));
 		lpState[0] = 0;
 		lpState[1] = 0;
+		dcState[0] = 0;
+		dcState[1] = 0;
 		writePos = 0;
 	}
 
@@ -46,9 +48,11 @@ private:
 
 	int16_t buf[2][kMaxDelay]{};
 	q31_t lpState[2]{0, 0};
+	q31_t dcState[2]{0, 0};
 	uint32_t writePos{0};
-	uint32_t delayQ8{64 << 8}; // 24.8 fixed-point delay in samples
-	q31_t feedback{0};         // signed q31: positive or negative via morph
+	uint32_t delayQ8{64 << 8};          // 24.8 fixed-point delay in samples
+	q31_t feedback{0};                  // signed q31: positive or negative via morph
+	q31_t dampCoeff{ONE_Q31 >> 1};      // adaptive 1-pole LP coefficient in q31
 };
 
 } // namespace deluge::dsp::filter

@@ -23,7 +23,7 @@
 namespace deluge::dsp::filter {
 
 /// Continuous 4-shape morphing SVF (LP -> BP -> HP -> Notch) driven by the
-/// modulatable LPF_MORPH / HPF_MORPH parameter.
+/// modulatable LPF_MORPH / HPF_MORPH parameter, with resonance/shape loudness compensation.
 class MorphFilter : public Filter<MorphFilter> {
 public:
 	MorphFilter() = default;
@@ -52,6 +52,7 @@ private:
 	q31_t c_low{0};
 	q31_t c_band{0};
 	q31_t c_high{0};
+	q31_t outGain{ONE_Q31 >> 1}; // Q30 output compensation gain (1.0 = ONE_Q31 >> 1)
 };
 
 } // namespace deluge::dsp::filter

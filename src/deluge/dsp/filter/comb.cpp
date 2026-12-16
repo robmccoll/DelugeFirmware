@@ -31,14 +31,17 @@ q31_t CombFilter::setConfig(q31_t frequency, q31_t resonance, FilterMode /*mode*
 	// Resonance arrives in ~0 .. 2^29; scale to max ~0.95 (in q31)
 	q31_t resMag = std::clamp<q31_t>(resonance << 2, 0, ONE_Q31 - (ONE_Q31 / 20));
 
+	// Adaptive 1-pole LP damping in the feedback loop:
+	// Higher frequency opens damping slightly; higher resonance tightens damping to
+	// tame harsh metallic ringing so high-feedback settings sing musically.
+	q31_t baseDamp = (ONE_Q31 / 5) * 3; // ~0.60
+	q31_t freqLift = std::min<q31_t>(fc >> 1, ONE_Q31 / 4);
+	q31_t resPull = multiply_32x32_rshift32(resMag, ONE_Q31 / 3) << 1;
+	dampCoeff = std::clamp<q31_t>(baseDamp + freqLift - resPull, ONE_Q31 / 4, (ONE_Q31 / 10) * 9);
+
 	// Morph (0 .. ONE_Q31) sweeps feedback polarity: +1 (morph=0) -> 0 (morph=0.5) -> -1 (morph=1)
-	q31_t polarity = ONE_Q31 - (morph << 1); // approx +1 .. -1 in q31 (note: 2*morph can wrap at exact max if not careful)
-	if (morph > (ONE_Q31 >> 1)) {
-		polarity = -((morph - (ONE_Q31 >> 1)) << 1);
-	}
-	else {
-		polarity = ((ONE_Q31 >> 1) - morph) << 1;
-	}
+	q31_t m = std::clamp<q31_t>(morph, 0, ONE_Q31);
+	q31_t polarity = (m > (ONE_Q31 >> 1)) ? -((m - (ONE_Q31 >> 1)) << 1) : (((ONE_Q31 >> 1) - m) << 1);
 	feedback = multiply_32x32_rshift32(resMag, polarity) << 1;
 
 	return filterGain;
@@ -55,9 +58,12 @@ q31_t CombFilter::setConfig(q31_t frequency, q31_t resonance, FilterMode /*mode*
 	int32_t s1 = static_cast<int32_t>(buf[ch][idx1]) << 16;
 	q31_t delayed = s0 + (((s1 - s0) >> 8) * static_cast<int32_t>(frac));
 
-	// Gentle 1-pole LP damping in the feedback path to tame high-frequency ringing
-	lpState[ch] = lpState[ch] + ((delayed - lpState[ch]) >> 1);
-	q31_t fb = multiply_32x32_rshift32(lpState[ch], feedback) << 1;
+	// Frequency/resonance-scaled 1-pole LP damping + DC-blocking HPF in the feedback loop
+	lpState[ch] = lpState[ch] + (multiply_32x32_rshift32(delayed - lpState[ch], dampCoeff) << 1);
+	dcState[ch] += (lpState[ch] - dcState[ch]) >> 8;
+	q31_t damped = lpState[ch] - dcState[ch];
+
+	q31_t fb = multiply_32x32_rshift32(damped, feedback) << 1;
 
 	// Scale input slightly for headroom and soft-clip sum before writing to delay line
 	q31_t sum = getTanHUnknown((input >> 1) + fb, 2);

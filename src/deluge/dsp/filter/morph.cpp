@@ -29,33 +29,49 @@ q31_t MorphFilter::setConfig(q31_t freq, q31_t res, FilterMode /*mode*/, q31_t m
 	in = (q >> 1) + (ONE_Q31 >> 1);
 	q = multiply_32x32_rshift32_rounded(q, q) << 1;
 
+	// Normalized resonance [0 .. ONE_Q31] for loudness compensation
+	q31_t resNorm = std::clamp<q31_t>(res << 2, 0, ONE_Q31);
+
 	// Sweep morph [0 .. ONE_Q31] smoothly across 4 responses:
 	//   [0,   1/3): LP -> BP
 	//   [1/3, 2/3): BP -> HP
 	//   [2/3, 1.0]: HP -> Notch (low + high)
+	// Per-shape gain targets (in Q30, where 1.0 = ONE_Q31 >> 1) keep perceived
+	// loudness steady across morph & resonance without Notch dips or BP spikes.
 	constexpr q31_t ONE_THIRD = ONE_Q31 / 3;
 	constexpr q31_t TWO_THIRDS = (ONE_Q31 / 3) * 2;
+	constexpr q31_t Q30_ONE = ONE_Q31 >> 1;
 	q31_t m = std::clamp<q31_t>(morph, 0, ONE_Q31);
+
+	// LP/HP gain: 1.0 + 0.18 * resNorm (compensates passband drop from `in` attenuation)
+	q31_t lpHpGain = Q30_ONE + multiply_32x32_rshift32(Q30_ONE / 5, resNorm);
+	// BP gain: 1.25 at res=0 down to 0.72 at res=1 (tames resonant peak, lifts low-Q BP)
+	q31_t bpGain = (Q30_ONE + (Q30_ONE >> 2)) - multiply_32x32_rshift32(Q30_ONE / 2, resNorm);
+	// Notch gain: 1.0 + 0.45 * resNorm (Notch cancels resonant peak so it needs full passband recovery)
+	q31_t notchGain = Q30_ONE + multiply_32x32_rshift32((Q30_ONE / 20) * 9, resNorm);
 
 	if (m < ONE_THIRD) {
 		q31_t t = m * 3;
 		c_low = ONE_Q31 - t;
 		c_band = t;
 		c_high = 0;
+		outGain = lpHpGain + (multiply_32x32_rshift32(bpGain - lpHpGain, t) << 1);
 	}
 	else if (m < TWO_THIRDS) {
 		q31_t t = (m - ONE_THIRD) * 3;
 		c_low = 0;
 		c_band = ONE_Q31 - t;
 		c_high = t;
+		outGain = bpGain + (multiply_32x32_rshift32(lpHpGain - bpGain, t) << 1);
 	}
 	else {
 		q31_t t = std::min<q31_t>((m - TWO_THIRDS) * 3, ONE_Q31);
-		// Notch = 0.5*low + 0.5*high (normalized so level stays consistent)
-		q31_t halfT = t >> 1;
-		c_low = halfT;
+		// Notch = 0.85 * low + 0.85 * high at t=1 (preserves passband level while cancelling fc peak)
+		q31_t lowTarget = (t >> 1) + (t >> 2) + (t >> 3); // ~0.875 * t
+		c_low = lowTarget;
 		c_band = 0;
-		c_high = ONE_Q31 - halfT;
+		c_high = ONE_Q31 - (t >> 3); // 1.0 -> 0.875
+		outGain = lpHpGain + (multiply_32x32_rshift32(notchGain - lpHpGain, t) << 1);
 	}
 
 	return filterGain;
@@ -89,7 +105,7 @@ q31_t MorphFilter::setConfig(q31_t freq, q31_t res, FilterMode /*mode*/, q31_t m
 	result = multiply_accumulate_32x32_rshift32_rounded(result, highi, c_high);
 
 	band = getTanHUnknown(band, 3);
-	result = 3 * result;
+	result = 3 * (multiply_32x32_rshift32_rounded(result, outGain) << 2);
 
 	state.low = low;
 	state.band = band;
