@@ -601,6 +601,12 @@ PLACE_SDRAM_DATA Language seven_segment{
         {STRING_FOR_LOFI_CRUSH, "LOFI"},
         {STRING_FOR_CYCLE, "CYCL"},
         {STRING_FOR_ENV_CYCLE_MENU_TITLE, "CYCL"},
+        {STRING_FOR_MS20, "MS20"},
+        {STRING_FOR_MS20_SHORT, "MS20"},
+        {STRING_FOR_COMB, "COMB"},
+        {STRING_FOR_COMB_SHORT, "COMB"},
+        {STRING_FOR_MORPH, "MORP"},
+        {STRING_FOR_MORPH_SHORT, "MORP"},
     },
     &built_in::english,
 };

@@ -1049,6 +1049,10 @@ PLACE_SDRAM_DATA Language english{
         {STRING_FOR_LOFI_CRUSH, "LoFiCrush"},
         {STRING_FOR_CYCLE, "Cycle"},
         {STRING_FOR_ENV_CYCLE_MENU_TITLE, "Env {} cycle"},
+        {STRING_FOR_MS20, "MS-20"},
+        {STRING_FOR_MS20_SHORT, "MS20"},
+        {STRING_FOR_COMB, "Comb"},
+        {STRING_FOR_COMB_SHORT, "Comb"},
     },
 };
 } // namespace deluge::l10n::built_in
