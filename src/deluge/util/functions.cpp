@@ -939,6 +939,18 @@ char const* fxTypeToString(ModFXType fxType) {
 
 	case ModFXType::PHASER:
 		return "phaser";
+	case ModFXType::TAPE:
+		return "tape";
+	case ModFXType::VINYL:
+		return "vinyl";
+	case ModFXType::WIDENER:
+		return "widener";
+	case ModFXType::AUTOWAH:
+		return "autoWah";
+	case ModFXType::TRANSIENT:
+		return "transient";
+	case ModFXType::LOFI_CRUSH:
+		return "lofiCrush";
 
 	default:
 		return "none";
@@ -966,6 +978,24 @@ ModFXType stringToFXType(char const* string) {
 	}
 	else if (!strcmp(string, "phaser")) {
 		return ModFXType::PHASER;
+	}
+	else if (!strcmp(string, "tape")) {
+		return ModFXType::TAPE;
+	}
+	else if (!strcmp(string, "vinyl")) {
+		return ModFXType::VINYL;
+	}
+	else if (!strcmp(string, "widener")) {
+		return ModFXType::WIDENER;
+	}
+	else if (!strcmp(string, "autoWah")) {
+		return ModFXType::AUTOWAH;
+	}
+	else if (!strcmp(string, "transient")) {
+		return ModFXType::TRANSIENT;
+	}
+	else if (!strcmp(string, "lofiCrush")) {
+		return ModFXType::LOFI_CRUSH;
 	}
 	else {
 		return ModFXType::NONE;

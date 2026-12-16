@@ -636,6 +636,22 @@ PLACE_SDRAM_BSS UnpatchedParam srrMenu{STRING_FOR_DECIMATION, params::UNPATCHED_
 PLACE_SDRAM_BSS UnpatchedParam bitcrushMenu{STRING_FOR_BITCRUSH, params::UNPATCHED_BITCRUSHING, RenderingStyle::BAR};
 PLACE_SDRAM_BSS patched_param::Integer foldMenu{STRING_FOR_WAVEFOLD, STRING_FOR_WAVEFOLD, params::LOCAL_FOLD,
                                                 RenderingStyle::BAR};
+PLACE_SDRAM_BSS UnpatchedParam busFoldMenu{STRING_FOR_WAVEFOLD, params::UNPATCHED_BUS_FOLD, RenderingStyle::BAR};
+
+// Noise Gate --------------------------------------------------------------------------------
+PLACE_SDRAM_BSS UnpatchedParam gateThresholdMenu{STRING_FOR_THRESHOLD, params::UNPATCHED_GATE_THRESHOLD,
+                                                 RenderingStyle::BAR};
+PLACE_SDRAM_BSS UnpatchedParam gateAttackMenu{STRING_FOR_ATTACK, params::UNPATCHED_GATE_ATTACK, RenderingStyle::BAR};
+PLACE_SDRAM_BSS UnpatchedParam gateReleaseMenu{STRING_FOR_RELEASE, params::UNPATCHED_GATE_RELEASE, RenderingStyle::BAR};
+
+PLACE_SDRAM_BSS HorizontalMenu gateMenu{
+    STRING_FOR_GATE,
+    {
+        &gateThresholdMenu,
+        &gateAttackMenu,
+        &gateReleaseMenu,
+    },
+};
 
 PLACE_SDRAM_BSS HorizontalMenu soundDistortionMenu{
     STRING_FOR_DISTORTION,
@@ -840,6 +856,7 @@ PLACE_SDRAM_BSS HorizontalMenu globalDistortionMenu{
     {
         &srrMenu,
         &bitcrushMenu,
+        &busFoldMenu,
     },
 };
 
@@ -912,6 +929,7 @@ PLACE_SDRAM_BSS HorizontalMenu audioClipDistortionMenu{
         &clippingMenu,
         &bitcrushMenu,
         &srrMenu,
+        &busFoldMenu,
     },
 };
 
@@ -1526,6 +1544,7 @@ PLACE_SDRAM_BSS Submenu soundEditorRootMenu{
         &arpMenu,
         &randomizerMenu,
         &audioCompMenu,
+        &gateMenu,
         &soundFiltersMenu,
         &soundFXMenu,
         &sidechainMenu,
@@ -1559,6 +1578,7 @@ PLACE_SDRAM_BSS Submenu soundEditorRootMenuDrum{
         &arpMenu,
         &randomizerMenu,
         &audioCompMenu,
+        &gateMenu,
         &soundFiltersMenu,
         &soundFXMenu,
         &sidechainMenu,
@@ -1739,6 +1759,7 @@ PLACE_SDRAM_BSS menu_item::Submenu soundEditorRootMenuAudioClip{
         &specificOutputSelectorMenu,
         &audioClipMasterMenu,
         &audioCompMenu,
+        &gateMenu,
         &globalFiltersMenu,
         &audioClipFXMenu,
         &globalSidechainMenu,
@@ -1889,6 +1910,7 @@ PLACE_SDRAM_BSS menu_item::Submenu soundEditorRootMenuKitGlobalFX{
         &kitClipMasterMenu,
         &kitArpMenu,
         &audioCompMenu,
+        &gateMenu,
         &globalFiltersMenu,
         &globalFXMenu,
         &globalSidechainMenu,
@@ -2020,7 +2042,7 @@ PLACE_SDRAM_BSS deluge::vector<HorizontalMenu*> horizontalMenusChainForSound = {
 	&sourceMenuGroup, &voiceMenuGroup, &envMenuGroup, &lfoMenuGroup,
 	&filtersMenuGroup, &eqMenu, &modFXMenu,
 	&reverbMenuGroup, &delayMenu, &soundDistortionMenu,
-	&sidechainMenu, &audioCompMenu, &stutterMenu,
+	&sidechainMenu, &audioCompMenu, &gateMenu, &stutterMenu,
 	&arpMenuGroup, &randomizerMenu
 };
 
@@ -2028,7 +2050,7 @@ PLACE_SDRAM_BSS deluge::vector<HorizontalMenu*> horizontalMenusChainForKit = {
 	&kitClipMasterMenu,
 	&globalFiltersMenuGroup, &globalEQMenu, &globalModFXMenu,
 	&globalReverbMenuGroup, &globalDelayMenu, &globalDistortionMenu,
-	&globalSidechainMenu, &audioCompMenu, &stutterMenu,
+	&globalSidechainMenu, &audioCompMenu, &gateMenu, &stutterMenu,
 	&arpMenuGroupKit, &randomizerMenu
 };
 
@@ -2036,7 +2058,7 @@ PLACE_SDRAM_BSS deluge::vector<HorizontalMenu*> horizontalMenusChainForSong = {
 	&songMasterMenu,
 	&globalFiltersMenuGroup, &globalEQMenu, &globalModFXMenu,
 	&globalReverbMenuGroup, &globalDelayMenu, &globalDistortionMenu,
-	&audioCompMenu, &stutterMenu
+	&audioCompMenu, &gateMenu, &stutterMenu
 };
 
 PLACE_SDRAM_BSS deluge::vector<HorizontalMenu*> horizontalMenusChainForAudioClip = {

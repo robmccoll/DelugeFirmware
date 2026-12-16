@@ -1011,5 +1011,22 @@
     "STRING_FOR_WAVEFOLDER": "Wavefold",
     "STRING_FOR_MODAL": "Modal",
     "STRING_FOR_GRANULAR": "Granular",
-    "STRING_FOR_OSC_WAVEFOLDER": "Wavefold"
+    "STRING_FOR_OSC_WAVEFOLDER": "Wavefold",
+    "STRING_FOR_TAPE": "Tape",
+    "STRING_FOR_VINYL": "Vinyl",
+    "STRING_FOR_TONE": "Tone",
+    "STRING_FOR_TONE_SHORT": "Tone",
+    "STRING_FOR_VINYL_CRACKLE": "Crackle",
+    "STRING_FOR_VINYL_CRACKLE_SHORT": "Crck",
+    "STRING_FOR_VINYL_HISS": "Hiss",
+    "STRING_FOR_VINYL_HISS_SHORT": "Hiss",
+    "STRING_FOR_VINYL_WARP": "Warp",
+    "STRING_FOR_VINYL_WARP_SHORT": "Warp",
+    "STRING_FOR_WIDENER": "Widener",
+    "STRING_FOR_PLATE": "Plate",
+    "STRING_FOR_SPRING": "Spring",
+    "STRING_FOR_SHIMMER": "Shimmer",
+    "STRING_FOR_AUTOWAH": "AutoWah",
+    "STRING_FOR_TRANSIENT": "Transient",
+    "STRING_FOR_LOFI_CRUSH": "LoFiCrush"
 }

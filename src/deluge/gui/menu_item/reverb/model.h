@@ -18,7 +18,7 @@ public:
 	deluge::vector<std::string_view> getOptions(OptType optType) override {
 		using enum l10n::String;
 		return {l10n::getView(STRING_FOR_FREEVERB), l10n::getView(STRING_FOR_MUTABLE),
-		        l10n::getView(STRING_FOR_DIGITAL)};
+		        l10n::getView(STRING_FOR_DIGITAL), l10n::getView(STRING_FOR_PLATE), l10n::getView(STRING_FOR_SPRING), l10n::getView(STRING_FOR_SHIMMER)};
 	}
 
 	void getColumnLabel(StringBuf& label) override {

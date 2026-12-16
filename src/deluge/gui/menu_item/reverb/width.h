@@ -34,6 +34,9 @@ public:
 		switch (AudioEngine::reverb.getModel()) {
 		case dsp::Reverb::Model::DIGITAL:
 		case dsp::Reverb::Model::MUTABLE:
+		case dsp::Reverb::Model::PLATE:
+		case dsp::Reverb::Model::SPRING:
+		case dsp::Reverb::Model::SHIMMER:
 			return l10n::getView(STRING_FOR_DIFFUSION);
 		default:
 			return l10n::getView(this->name);
@@ -47,6 +50,9 @@ public:
 		case dsp::Reverb::Model::DIGITAL:
 			[[fallthrough]];
 		case dsp::Reverb::Model::MUTABLE:
+		case dsp::Reverb::Model::PLATE:
+		case dsp::Reverb::Model::SPRING:
+		case dsp::Reverb::Model::SHIMMER:
 			label.append(deluge::l10n::get(STRING_FOR_DIFFUSION));
 			break;
 		default:

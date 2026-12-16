@@ -4,6 +4,9 @@
 #include "digital.hpp"
 #include "freeverb/freeverb.hpp"
 #include "mutable.hpp"
+#include "plate.hpp"
+#include "shimmer.hpp"
+#include "spring.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <variant>
@@ -16,6 +19,9 @@ public:
 		FREEVERB = 0, // Freeverb is the original
 		MUTABLE,
 		DIGITAL,
+		PLATE,
+		SPRING,
+		SHIMMER,
 	};
 
 	Reverb() : base_(&std::get<reverb::Freeverb>(reverb_)) {
@@ -40,6 +46,15 @@ public:
 		case Model::MUTABLE:
 			base_ = &reverb_.emplace<reverb::Mutable>();
 			break;
+		case Model::PLATE:
+			base_ = &reverb_.emplace<reverb::Plate>();
+			break;
+		case Model::SPRING:
+			base_ = &reverb_.emplace<reverb::Spring>();
+			break;
+		case Model::SHIMMER:
+			base_ = &reverb_.emplace<reverb::Shimmer>();
+			break;
 		}
 		base_->setRoomSize(room_size_);
 		base_->setDamping(damping_);
@@ -62,6 +77,15 @@ public:
 			break;
 		case Model::DIGITAL:
 			reverb_as<Digital>().process(input, output);
+			break;
+		case Model::PLATE:
+			reverb_as<Plate>().process(input, output);
+			break;
+		case Model::SPRING:
+			reverb_as<Spring>().process(input, output);
+			break;
+		case Model::SHIMMER:
+			reverb_as<Shimmer>().process(input, output);
 			break;
 		}
 	}
@@ -112,7 +136,10 @@ private:
 	std::variant<         //<
 	    reverb::Freeverb, //<
 	    reverb::Mutable,  //<
-	    reverb::Digital   //<
+	    reverb::Digital,  //<
+	    reverb::Plate,    //<
+	    reverb::Spring,   //<
+	    reverb::Shimmer   //<
 	    >
 	    reverb_{};
 

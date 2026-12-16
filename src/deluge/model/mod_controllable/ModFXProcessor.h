@@ -47,6 +47,26 @@ class ModFXProcessor {
 	                                   int32_t feedback, int32_t lfoOutput, int32_t lfo2Output);
 	StereoSample processOnePhaserSample(StereoSample sample, int32_t modFXDepth, int32_t feedback, int32_t lfoOutput);
 
+	void processTape(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
+	                 UnpatchedParamSet* unpatchedParams);
+	void processVinyl(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
+	                  UnpatchedParamSet* unpatchedParams);
+	void processWidener(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
+	                    UnpatchedParamSet* unpatchedParams);
+	void processAutoWah(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
+	                    UnpatchedParamSet* unpatchedParams);
+	void processTransient(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
+	                      UnpatchedParamSet* unpatchedParams);
+	void processLofiCrush(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
+	                      UnpatchedParamSet* unpatchedParams);
+
+	uint32_t nextRand() {
+		fxRng ^= fxRng << 13;
+		fxRng ^= fxRng >> 17;
+		fxRng ^= fxRng << 5;
+		return fxRng;
+	}
+
 public:
 	ModFXProcessor() {
 		// Mod FX
@@ -67,6 +87,49 @@ public:
 	uint16_t modFXBufferWriteIndex{0};
 	LFO modFXLFO;
 	LFO modFXLFOStereo;
+
+	// Tape & Vinyl state
+	float tapeWowPhase{0.0f};
+	float tapeFlutterPhase{0.0f};
+	float tapeLpL{0.0f};
+	float tapeLpR{0.0f};
+	float tapeBumpLpL{0.0f};
+	float tapeBumpLpR{0.0f};
+	float tapeDcHpL{0.0f};
+	float tapeDcHpR{0.0f};
+	float widenerBassLp{0.0f};
+	float widenerLfoPhase{0.0f};
+	// AutoWah SVF + Envelope state
+	float wahEnv{0.0f};
+	float wahLpL{0.0f};
+	float wahBpL{0.0f};
+	float wahLpR{0.0f};
+	float wahBpR{0.0f};
+	// Transient Shaper fast/slow envelopes
+	float transFastL{0.0f};
+	float transSlowL{0.0f};
+	float transFastR{0.0f};
+	float transSlowR{0.0f};
+	// LoFi Crush sample-and-hold + emphasis state
+	float lofiPreLpL{0.0f};
+	float lofiPreLpR{0.0f};
+	float lofiHoldL{0.0f};
+	float lofiHoldR{0.0f};
+	float lofiPhase{0.0f};
+	float lofiPostLpL{0.0f};
+	float lofiPostLpR{0.0f};
+	float vinylWarpPhase{0.0f};
+	float vinylHissLpL{0.0f};
+	float vinylHissLpR{0.0f};
+	float vinylCrackleEnvL{0.0f};
+	float vinylCrackleEnvR{0.0f};
+	float vinylPopEnv{0.0f};
+	float vinylPopBody{0.0f};
+	float vinylPopBodyPrev{0.0f};
+	float vinylToneLpL{0.0f};
+	float vinylToneLpR{0.0f};
+	uint32_t fxRng{0x12345678u};
+
 	void processModFX(std::span<StereoSample> buffer, const ModFXType& modFXType, int32_t modFXRate, int32_t modFXDepth,
 	                  int32_t* postFXVolume, UnpatchedParamSet* unpatchedParams, bool anySoundComingIn);
 	void resetMemory();
