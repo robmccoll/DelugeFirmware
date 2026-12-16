@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sound
+	firmwareVersion="1.3.0-dev"
+	earliestCompatibleFirmware="4.1.0-alpha"
+	polyphonic="poly"
+	voicePriority="1"
+	mode="subtractive"
+	env2Cycle="loop"
+	env3Cycle="loop"
+	lpfMode="Morph"
+	modFXType="dimension"
+	modFX2Type="widener"
+	modFX2Depth="0x46666666"
+	modFX2Rate="0x00000000"
+	fxOrder="1">
+	<osc1
+		type="granular"
+		transpose="0"
+		cents="0" />
+	<osc2
+		type="superSaw"
+		transpose="0"
+		cents="0" />
+	<lfo1 type="sine" syncLevel="0" />
+	<lfo2 type="triangle" syncLevel="0" />
+	<defaultParams
+		arpeggiatorGate="0x00000000"
+		portamento="0x80000001"
+		compressorShape="0xC0000000"
+		oscAVolume="0x73333332"
+		oscAWavetablePosition="0x4CCCCCCC"
+		oscAChar="0x00000000"
+		oscBVolume="0x40000000"
+		oscBPulseWidth="0x00000000"
+		oscBWavetablePosition="0x39999999"
+		oscBChar="0x00000000"
+		noiseVolume="0x80000001"
+		volume="0x46666666"
+		lpfFrequency="0x3D70A3D7"
+		lpfResonance="0xD999999A"
+		hpfFrequency="0x80000001"
+		hpfResonance="0x80000001"
+		lfo1Rate="0x00000000"
+		lfo2Rate="0x0CCCCCCD"
+		modFXDepth="0x46666666"
+		modFXRate="0x00000000"
+		delayFeedback="0x26666666"
+		delayRate="0x00000000"
+		reverbAmount="0xF999999A">
+		<envelope1
+			attack="0xD999999A"
+			decay="0x33333333"
+			sustain="0x66666666"
+			release="0x39999999" />
+		<envelope2
+			attack="0xECCCCCCD"
+			decay="0x0CCCCCCD"
+			sustain="0xC0000000"
+			release="0x19999999" />
+		<envelope3
+			attack="0xD999999A"
+			decay="0xF3333333"
+			sustain="0x80000001"
+			release="0x0CCCCCCD" />
+		<envelope4
+			attack="0xD999999A"
+			decay="0x0CCCCCCD"
+			sustain="0x80000001"
+			release="0x00000000" />
+		<patchCables>
+			<patchCable source="envelope2" destination="lpfFrequency" amount="0x4CCCCCCC" />
+			<patchCable source="envelope3" destination="pan" amount="0x53333333" />
+		</patchCables>
+	</defaultParams>
+</sound>
