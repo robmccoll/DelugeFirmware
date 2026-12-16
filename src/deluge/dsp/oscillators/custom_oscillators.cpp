@@ -45,19 +45,16 @@ inline int32_t writeOscSample(int32_t q31Sample, int32_t* dst, bool applyAmplitu
 	return 0;
 }
 
-// PolyBLEP residual for 32-bit phase and phaseIncrement
-inline int32_t polyBlepQ31(uint32_t phase, uint32_t inc) {
-	if (inc == 0) {
-		return 0;
-	}
+// PolyBLEP residual for 32-bit phase and phaseIncrement using precomputed 1.0f / inc
+inline int32_t polyBlepQ31(uint32_t phase, uint32_t inc, float invInc) {
 	if (phase < inc) {
-		float t = static_cast<float>(phase) / static_cast<float>(inc);
+		float t = static_cast<float>(phase) * invInc;
 		float corr = t + t - t * t - 1.0f;
 		return static_cast<int32_t>(corr * 1073741824.0f);
 	}
 	uint32_t distToEnd = 0xFFFFFFFFu - phase;
 	if (distToEnd < inc) {
-		float t = -static_cast<float>(distToEnd + 1u) / static_cast<float>(inc);
+		float t = -static_cast<float>(distToEnd + 1u) * invInc;
 		float corr = t * t + t + t + 1.0f;
 		return static_cast<int32_t>(corr * 1073741824.0f);
 	}
@@ -82,6 +79,11 @@ void KarplusState::excite(uint8_t velocity, uint32_t seed) {
 	uint32_t rng = seed ? seed : 0xCAFEBABEu;
 	int32_t velScale = 8192 + (static_cast<int32_t>(velocity) * 180); // up to ~31232
 	int32_t prev = 0;
+
+	// Pick-position comb notch (4..7 samples) + subtle initial pluck snap (tiny 16-byte ring)
+	uint16_t pickOffset = 4u + static_cast<uint16_t>((rng >> 4) & 3u);
+	int16_t pickRing[8]{};
+
 	for (uint16_t i = 0; i < kMaxDelaySamples; ++i) {
 		rng ^= rng << 13;
 		rng ^= rng >> 17;
@@ -89,7 +91,20 @@ void KarplusState::excite(uint8_t velocity, uint32_t seed) {
 		int32_t w = static_cast<int32_t>(static_cast<int16_t>(rng >> 16));
 		// Gentle 1-pole pre-smoothing on pluck burst for warm acoustic transient
 		prev = (prev + w) >> 1;
-		delayLine[i] = static_cast<int16_t>((prev * velScale) >> 15);
+		int32_t raw = std::clamp<int32_t>(prev, -32767, 32767);
+		pickRing[i & 7u] = static_cast<int16_t>(raw);
+
+		int32_t sample = raw;
+		if (i >= pickOffset) {
+			// Comb notch simulates plucking away from the bridge
+			sample -= static_cast<int32_t>(pickRing[(i - pickOffset) & 7u]) >> 1;
+		}
+		if (i < 48u) {
+			// Subtle initial plectrum/finger snap over the first ~1 ms
+			sample += (sample * static_cast<int32_t>(48u - i)) >> 6;
+		}
+		int32_t scaled = (sample * velScale) >> 15;
+		delayLine[i] = static_cast<int16_t>(std::clamp<int32_t>(scaled, -32767, 32767));
 	}
 }
 
@@ -148,10 +163,17 @@ void renderSuperSaw(uint32_t* extraPhases, uint32_t* startPhase, int32_t amplitu
 	float detuneAmt = detune * detune * 0.55f;
 	float sideMix = paramSignedToUnit(waveIndex);
 
+	float invInc0 = (phaseIncrement != 0) ? (1.0f / static_cast<float>(phaseIncrement)) : 0.0f;
+	bool aaSides = (phaseIncrement > 0x04000000u);
+
 	uint32_t incs[6];
+	float invIncs[6]{};
 	for (int k = 0; k < 6; ++k) {
 		float ratio = 1.0f + kDetuneRatios[k] * detuneAmt;
 		incs[k] = static_cast<uint32_t>(static_cast<float>(phaseIncrement) * ratio);
+		if (aaSides && incs[k] != 0) {
+			invIncs[k] = 1.0f / static_cast<float>(incs[k]);
+		}
 	}
 
 	int32_t centerGainQ15 = static_cast<int32_t>((1.0f - sideMix * 0.45f) * 32768.0f);
@@ -174,20 +196,40 @@ void renderSuperSaw(uint32_t* extraPhases, uint32_t* startPhase, int32_t amplitu
 	int32_t ampInc = amplitudeIncrement << 1;
 	int32_t* dst = bufferStart;
 
-	for (int32_t i = 0; i < numSamples; ++i) {
-		int32_t saw0 = static_cast<int32_t>(p0 - 2147483648u) - polyBlepQ31(p0, phaseIncrement);
-		p0 += phaseIncrement;
+	if (aaSides) {
+		for (int32_t i = 0; i < numSamples; ++i) {
+			int32_t saw0 = static_cast<int32_t>(p0 - 2147483648u) - polyBlepQ31(p0, phaseIncrement, invInc0);
+			p0 += phaseIncrement;
 
-		int32_t sideSum = 0;
-		for (int k = 0; k < 6; ++k) {
-			sideSum += static_cast<int32_t>((p[k] - 2147483648u) >> 3);
-			p[k] += incs[k];
+			int32_t sideSum = 0;
+			for (int k = 0; k < 6; ++k) {
+				int32_t side = static_cast<int32_t>(p[k] - 2147483648u) - polyBlepQ31(p[k], incs[k], invIncs[k]);
+				sideSum += (side >> 3);
+				p[k] += incs[k];
+			}
+
+			int32_t mixed = multiply_32x32_rshift32(saw0, centerGainQ15 << 16)
+			                + multiply_32x32_rshift32(sideSum << 3, sideGainQ15 << 16);
+			mixed = lshiftAndSaturate<1>(mixed);
+			writeOscSample(mixed, dst++, applyAmplitude, ampNow, ampInc);
 		}
+	}
+	else {
+		for (int32_t i = 0; i < numSamples; ++i) {
+			int32_t saw0 = static_cast<int32_t>(p0 - 2147483648u) - polyBlepQ31(p0, phaseIncrement, invInc0);
+			p0 += phaseIncrement;
 
-		int32_t mixed = multiply_32x32_rshift32(saw0, centerGainQ15 << 16)
-		                + multiply_32x32_rshift32(sideSum << 3, sideGainQ15 << 16);
-		mixed = lshiftAndSaturate<1>(mixed);
-		writeOscSample(mixed, dst++, applyAmplitude, ampNow, ampInc);
+			int32_t sideSum = 0;
+			for (int k = 0; k < 6; ++k) {
+				sideSum += static_cast<int32_t>((p[k] - 2147483648u) >> 3);
+				p[k] += incs[k];
+			}
+
+			int32_t mixed = multiply_32x32_rshift32(saw0, centerGainQ15 << 16)
+			                + multiply_32x32_rshift32(sideSum << 3, sideGainQ15 << 16);
+			mixed = lshiftAndSaturate<1>(mixed);
+			writeOscSample(mixed, dst++, applyAmplitude, ampNow, ampInc);
+		}
 	}
 
 	if (extraPhases) {
@@ -203,6 +245,7 @@ void renderMorphOsc(uint32_t* startPhase, int32_t amplitude, int32_t* bufferStar
 	float morph = paramSignedToUnit(waveIndex) * 3.0f; // 0..3: Sine -> Tri -> Saw -> Square
 	float sym = 0.10f + pulseWidthToUnit(pulseWidth) * 0.80f;
 	uint32_t pwThresh = static_cast<uint32_t>(sym * 4294967295.0f);
+	float invInc = (phaseIncrement != 0) ? (1.0f / static_cast<float>(phaseIncrement)) : 0.0f;
 
 	int32_t seg = std::min<int32_t>(2, static_cast<int32_t>(morph));
 	float frac = morph - static_cast<float>(seg);
@@ -226,14 +269,14 @@ void renderMorphOsc(uint32_t* startPhase, int32_t amplitude, int32_t* bufferStar
 			// Triangle -> Saw
 			uint32_t tri = (phase < 0x80000000u) ? (phase << 1) : (0xFFFFFFFFu - ((phase - 0x80000000u) << 1));
 			sA = static_cast<int32_t>(tri - 0x80000000u) >> 1;
-			sB = (static_cast<int32_t>(phase - 0x80000000u) - polyBlepQ31(phase, phaseIncrement)) >> 1;
+			sB = (static_cast<int32_t>(phase - 0x80000000u) - polyBlepQ31(phase, phaseIncrement, invInc)) >> 1;
 		}
 		else {
 			// Saw -> Square/PWM
-			sA = (static_cast<int32_t>(phase - 0x80000000u) - polyBlepQ31(phase, phaseIncrement)) >> 1;
+			sA = (static_cast<int32_t>(phase - 0x80000000u) - polyBlepQ31(phase, phaseIncrement, invInc)) >> 1;
 			int32_t sq = (phase < pwThresh) ? 0x3FFFFFFF : -0x3FFFFFFF;
-			sq += (polyBlepQ31(phase, phaseIncrement) >> 1);
-			sq -= (polyBlepQ31(phase - pwThresh, phaseIncrement) >> 1);
+			sq += (polyBlepQ31(phase, phaseIncrement, invInc) >> 1);
+			sq -= (polyBlepQ31(phase - pwThresh, phaseIncrement, invInc) >> 1);
 			sB = sq;
 		}
 
@@ -290,38 +333,53 @@ void renderFormantOsc(uint32_t* startPhase, int32_t amplitude, int32_t* bufferSt
 void renderAdditiveOsc(uint32_t* startPhase, int32_t amplitude, int32_t* bufferStart, int32_t numSamples,
                        uint32_t phaseIncrement, uint32_t pulseWidth, int32_t waveIndex, bool applyAmplitude,
                        int32_t amplitudeIncrement) {
-	// 8-harmonic alias-free additive bank using sineWaveSmall LUT
-	float tilt = pulseWidthToUnit(pulseWidth); // 0 = dark fundamental, 1 = bright harmonics
-	float oddEven = paramSignedToUnit(waveIndex) * 2.0f - 1.0f; // -1 = odd only, 0 = all, +1 = even/octaves
+	// 8-harmonic alias-free additive bank using sineWaveSmall LUT, with block-level weight caching
+	struct AdditiveWeightCache {
+		uint32_t lastInc{0};
+		uint32_t lastPw{0};
+		int32_t lastWave{0};
+		int32_t hGainQ15[8]{};
+		bool valid{false};
+	};
+	static AdditiveWeightCache cache;
 
-	int32_t hGainQ15[8]{};
-	int32_t totalWeight = 0;
-	float slope = 2.6f - tilt * 2.2f; // exponent 2.6 .. 0.4
+	if (!cache.valid || cache.lastInc != phaseIncrement || cache.lastPw != pulseWidth
+	    || cache.lastWave != waveIndex) {
+		float tilt = pulseWidthToUnit(pulseWidth); // 0 = dark fundamental, 1 = bright harmonics
+		float oddEven = paramSignedToUnit(waveIndex) * 2.0f - 1.0f; // -1 = odd only, 0 = all, +1 = even/octaves
 
-	for (int h = 0; h < 8; ++h) {
-		int harmonic = h + 1;
-		// Mute harmonics above Nyquist (phaseIncrement * harmonic >= 2^31)
-		if (static_cast<uint64_t>(phaseIncrement) * static_cast<uint64_t>(harmonic) >= 0x80000000ULL) {
-			hGainQ15[h] = 0;
-			continue;
-		}
-		float w = 1.0f / std::pow(static_cast<float>(harmonic), slope);
-		if (harmonic > 1) {
-			if ((harmonic & 1) == 0 && oddEven < 0.0f) {
-				w *= (1.0f + oddEven);
-			}
-			else if ((harmonic & 1) == 1 && oddEven > 0.0f) {
-				w *= (1.0f - oddEven);
-			}
-		}
-		int32_t g = static_cast<int32_t>(w * 16384.0f);
-		hGainQ15[h] = g;
-		totalWeight += g;
-	}
-	if (totalWeight > 32768) {
+		int32_t totalWeight = 0;
+		float slope = 2.6f - tilt * 2.2f; // exponent 2.6 .. 0.4
+
 		for (int h = 0; h < 8; ++h) {
-			hGainQ15[h] = (hGainQ15[h] * 32768) / totalWeight;
+			int harmonic = h + 1;
+			// Mute harmonics above Nyquist (phaseIncrement * harmonic >= 2^31)
+			if (static_cast<uint64_t>(phaseIncrement) * static_cast<uint64_t>(harmonic) >= 0x80000000ULL) {
+				cache.hGainQ15[h] = 0;
+				continue;
+			}
+			float w = 1.0f / std::pow(static_cast<float>(harmonic), slope);
+			if (harmonic > 1) {
+				if ((harmonic & 1) == 0 && oddEven < 0.0f) {
+					w *= (1.0f + oddEven);
+				}
+				else if ((harmonic & 1) == 1 && oddEven > 0.0f) {
+					w *= (1.0f - oddEven);
+				}
+			}
+			int32_t g = static_cast<int32_t>(w * 16384.0f);
+			cache.hGainQ15[h] = g;
+			totalWeight += g;
 		}
+		if (totalWeight > 32768) {
+			for (int h = 0; h < 8; ++h) {
+				cache.hGainQ15[h] = (cache.hGainQ15[h] * 32768) / totalWeight;
+			}
+		}
+		cache.lastInc = phaseIncrement;
+		cache.lastPw = pulseWidth;
+		cache.lastWave = waveIndex;
+		cache.valid = true;
 	}
 
 	uint32_t phase = *startPhase - phaseIncrement * static_cast<uint32_t>(numSamples);
@@ -332,8 +390,8 @@ void renderAdditiveOsc(uint32_t* startPhase, int32_t amplitude, int32_t* bufferS
 	for (int32_t i = 0; i < numSamples; ++i) {
 		int32_t sum = 0;
 		for (int h = 0; h < 8; ++h) {
-			if (hGainQ15[h] != 0) {
-				sum += ((lookupSineQ31(phase * static_cast<uint32_t>(h + 1)) >> 16) * hGainQ15[h]);
+			if (cache.hGainQ15[h] != 0) {
+				sum += ((lookupSineQ31(phase * static_cast<uint32_t>(h + 1)) >> 16) * cache.hGainQ15[h]);
 			}
 		}
 		writeOscSample(lshiftAndSaturate<1>(sum), dst++, applyAmplitude, ampNow, ampInc);
