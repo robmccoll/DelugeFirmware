@@ -173,6 +173,9 @@ bool Voice::noteOn(ModelStackWithSoundFlags* modelStack, int32_t newNoteCodeBefo
 		overallOscAmplitudeLastTime = 0;
 		doneFirstRender = false;
 	noisePinkB0 = noisePinkB1 = noisePinkB2 = noiseBrown = noisePrevWhite = 0.0f;
+		lfsrState = 0x7FFF;
+		lfsrPhase = 0.0f;
+		lfsrCurrentSample = 2147483000;
 		filterSet.reset();
 
 		lastSaturationTanHWorkingValue[0] = 2147483648;
@@ -1149,7 +1152,32 @@ skipAutoRelease: {}
 
 		int32_t noiseColorParam = paramManager->getUnpatchedParamSet()->getValue(params::UNPATCHED_NOISE_COLOR);
 		int32_t* __restrict__ thisSample = oscBuffer;
-		if (noiseColorParam > -67108864 && noiseColorParam < 67108864) {
+		if (sound.noiseMode_ == NoiseMode::LFSR_15BIT || sound.noiseMode_ == NoiseMode::LFSR_7BIT) {
+			float color = static_cast<float>(noiseColorParam) / 2147483648.0f;
+			float lfsrFreq = 3500.0f * std::pow(2.0f, color * 3.0f);
+			float phaseInc = std::clamp(lfsrFreq / 44100.0f, 0.001f, 1.0f);
+			bool shortMode = (sound.noiseMode_ == NoiseMode::LFSR_7BIT);
+			if (lfsrState == 0) {
+				lfsrState = 0x7FFF;
+			}
+			do {
+				lfsrPhase += phaseInc;
+				while (lfsrPhase >= 1.0f) {
+					lfsrPhase -= 1.0f;
+					uint16_t bit = ((lfsrState ^ (lfsrState >> 1)) & 1u);
+					if (shortMode) {
+						lfsrState = static_cast<uint16_t>(((lfsrState >> 1) & 0x3Fu) | (bit << 6));
+					}
+					else {
+						lfsrState = static_cast<uint16_t>((lfsrState >> 1) | (bit << 14));
+					}
+					lfsrCurrentSample = (lfsrState & 1u) ? 2147483000 : -2147483000;
+				}
+				*thisSample = multiply_32x32_rshift32(lfsrCurrentSample, noiseAmplitude);
+				thisSample++;
+			} while (thisSample != oscBufferEnd);
+		}
+		else if (noiseColorParam > -67108864 && noiseColorParam < 67108864) {
 			do {
 				*thisSample = multiply_32x32_rshift32(getNoise(), noiseAmplitude);
 				thisSample++;

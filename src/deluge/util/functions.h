@@ -185,6 +185,9 @@ OldArpMode stringToOldArpMode(char const* string);
 char const* arpModeToString(ArpMode mode);
 ArpMode stringToArpMode(char const* string);
 
+char const* noiseModeToString(NoiseMode mode);
+NoiseMode stringToNoiseMode(char const* string);
+
 char const* arpNoteModeToString(ArpNoteMode mode);
 ArpNoteMode stringToArpNoteMode(char const* string);
 

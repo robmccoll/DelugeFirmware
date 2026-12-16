@@ -92,6 +92,7 @@ void ModControllableAudio::cloneFrom(ModControllableAudio* other) {
 	lpfMode = other->lpfMode;
 	hpfMode = other->hpfMode;
 	clippingAmount = other->clippingAmount;
+	noiseMode_ = other->noiseMode_;
 	modFXType_ = other->modFXType_;
 	bassFreq = other->bassFreq; // Eventually, these shouldn't be variables like this
 	trebleFreq = other->trebleFreq;
@@ -431,6 +432,9 @@ inline void ModControllableAudio::doEQ(bool doBass, bool doTreble, int32_t* inpu
 }
 
 void ModControllableAudio::writeAttributesToFile(Serializer& writer) {
+	if (noiseMode_ != NoiseMode::STANDARD) {
+		writer.writeAttribute("noiseMode", (char*)noiseModeToString(noiseMode_));
+	}
 	writer.writeAttribute("modFXType", (char*)fxTypeToString(modFXType_));
 	writer.writeAttribute("lpfMode", (char*)lpfTypeToString(lpfMode));
 	// Community Firmware parameters (always write them after the official ones, just before closing the parent tag)
@@ -780,7 +784,11 @@ Error ModControllableAudio::readTagFromFile(Deserializer& reader, char const* ta
 
 	int32_t p;
 
-	if (!strcmp(tagName, "lpfMode")) {
+	if (!strcmp(tagName, "noiseMode")) {
+		noiseMode_ = stringToNoiseMode(reader.readTagOrAttributeValue());
+		reader.exitTag("noiseMode");
+	}
+	else if (!strcmp(tagName, "lpfMode")) {
 		lpfMode = stringToLPFType(reader.readTagOrAttributeValue());
 		reader.exitTag("lpfMode");
 	}

@@ -1126,6 +1126,10 @@ char const* arpModeToString(ArpMode mode) {
 	switch (mode) {
 	case ArpMode::ARP:
 		return "arp";
+	case ArpMode::FRAME_50HZ:
+		return "frame50";
+	case ArpMode::FRAME_60HZ:
+		return "frame60";
 
 	default:
 		return "off";
@@ -1136,8 +1140,37 @@ ArpMode stringToArpMode(char const* string) {
 	if (!strcmp(string, "arp")) {
 		return ArpMode::ARP;
 	}
+	else if (!strcmp(string, "frame50")) {
+		return ArpMode::FRAME_50HZ;
+	}
+	else if (!strcmp(string, "frame60")) {
+		return ArpMode::FRAME_60HZ;
+	}
 	else {
 		return ArpMode::OFF;
+	}
+}
+
+char const* noiseModeToString(NoiseMode mode) {
+	switch (mode) {
+	case NoiseMode::LFSR_15BIT:
+		return "lfsr15";
+	case NoiseMode::LFSR_7BIT:
+		return "lfsr7";
+	default:
+		return "standard";
+	}
+}
+
+NoiseMode stringToNoiseMode(char const* string) {
+	if (!strcmp(string, "lfsr15")) {
+		return NoiseMode::LFSR_15BIT;
+	}
+	else if (!strcmp(string, "lfsr7")) {
+		return NoiseMode::LFSR_7BIT;
+	}
+	else {
+		return NoiseMode::STANDARD;
 	}
 }
 

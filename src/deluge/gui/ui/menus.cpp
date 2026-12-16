@@ -125,6 +125,7 @@
 #include "gui/menu_item/mod_fx/rate.h"
 #include "gui/menu_item/mod_fx/rate_unpatched.h"
 #include "gui/menu_item/mod_fx/type.h"
+#include "gui/menu_item/noise/mode.h"
 #include "gui/menu_item/modulator/destination.h"
 #include "gui/menu_item/modulator/transpose.h"
 #include "gui/menu_item/monitor/mode.h"
@@ -1510,6 +1511,7 @@ PLACE_SDRAM_BSS HorizontalMenu soundMasterMenu{
 PLACE_SDRAM_BSS HorizontalMenuGroup sourceMenuGroup{
     {&source0Menu, &source1Menu, &modulator0Menu, &modulator1Menu, &oscMixerMenu}};
 
+PLACE_SDRAM_BSS noise::Mode noiseModeMenu{STRING_FOR_MODE};
 PLACE_SDRAM_BSS UnpatchedParam noiseColorMenu{STRING_FOR_NOISE_COLOR, params::UNPATCHED_NOISE_COLOR};
 
 PLACE_SDRAM_BSS Submenu soundFXMenu{
@@ -1522,6 +1524,7 @@ PLACE_SDRAM_BSS Submenu soundFXMenu{
         &modFXMenu,
         &soundDistortionMenu,
         &noiseMenu,
+        &noiseModeMenu,
         &noiseColorMenu,
     },
 };

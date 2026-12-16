@@ -93,11 +93,12 @@ public:
 		return {
 		    l10n::getView(STRING_FOR_OFF), //<
 		    l10n::getView(STRING_FOR_ON),  //<
+		    "50Hz",                        //<
+		    "60Hz",                        //<
 		};
 	}
 
-	// flag this selection menu as a toggle menu so we can use a checkbox to toggle value
-	bool isToggle() override { return true; }
+	bool isToggle() override { return false; }
 
 	// don't enter menu on select button press
 	bool shouldEnterSubmenu() override { return false; }

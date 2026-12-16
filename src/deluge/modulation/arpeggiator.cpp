@@ -1525,7 +1525,8 @@ void ArpeggiatorBase::render(ArpeggiatorSettings* settings, ArpReturnInstruction
 	}
 	uint32_t maxGateForRatchet = maxGate >> ratchetNotesMultiplier;
 
-	bool syncedNow = (settings->syncLevel && (playbackHandler.isEitherClockActive()));
+	bool frameLocked = (settings->mode == ArpMode::FRAME_50HZ || settings->mode == ArpMode::FRAME_60HZ);
+	bool syncedNow = !frameLocked && (settings->syncLevel && (playbackHandler.isEitherClockActive()));
 
 	// If gatePos is far enough along that we at least want to switch off any note...
 	if (gatePos >= ratchetNotesIndex * maxGateForRatchet + gateThresholdSmall) {
@@ -1563,7 +1564,7 @@ int32_t ArpeggiatorBase::doTickForward(ArpeggiatorSettings* settings, ArpReturnI
 		return 0;
 	}
 	// Make sure we actually intended to sync
-	if (settings->mode == ArpMode::OFF || (settings->syncLevel == 0u)) {
+	if (settings->mode == ArpMode::OFF || settings->mode == ArpMode::FRAME_50HZ || settings->mode == ArpMode::FRAME_60HZ || (settings->syncLevel == 0u)) {
 		return 2147483647;
 	}
 	uint32_t ticksPerPeriod = 3 << (9 - settings->syncLevel);
@@ -1595,6 +1596,12 @@ int32_t ArpeggiatorBase::doTickForward(ArpeggiatorSettings* settings, ArpReturnI
 }
 
 uint32_t ArpeggiatorSettings::getPhaseIncrement(int32_t arpRate) {
+	if (mode == ArpMode::FRAME_50HZ) {
+		return (uint32_t)(((uint64_t)50ULL << 32) / kSampleRate);
+	}
+	if (mode == ArpMode::FRAME_60HZ) {
+		return (uint32_t)(((uint64_t)60ULL << 32) / kSampleRate);
+	}
 	uint32_t phaseIncrement;
 	if (syncLevel == 0) {
 		phaseIncrement = arpRate >> 5;
@@ -1992,32 +1999,44 @@ void ArpeggiatorSettings::updateSettingsFromCurrentPreset() {
 		mode = ArpMode::OFF;
 	}
 	else if (preset == ArpPreset::UP) {
-		mode = ArpMode::ARP;
+		if (mode == ArpMode::OFF) {
+			mode = ArpMode::ARP;
+		}
 		octaveMode = ArpOctaveMode::UP;
 		noteMode = ArpNoteMode::UP;
 	}
 	else if (preset == ArpPreset::DOWN) {
-		mode = ArpMode::ARP;
+		if (mode == ArpMode::OFF) {
+			mode = ArpMode::ARP;
+		}
 		octaveMode = ArpOctaveMode::DOWN;
 		noteMode = ArpNoteMode::DOWN;
 	}
 	else if (preset == ArpPreset::BOTH) {
-		mode = ArpMode::ARP;
+		if (mode == ArpMode::OFF) {
+			mode = ArpMode::ARP;
+		}
 		octaveMode = ArpOctaveMode::ALTERNATE;
 		noteMode = ArpNoteMode::UP;
 	}
 	else if (preset == ArpPreset::RANDOM) {
-		mode = ArpMode::ARP;
+		if (mode == ArpMode::OFF) {
+			mode = ArpMode::ARP;
+		}
 		octaveMode = ArpOctaveMode::RANDOM;
 		noteMode = ArpNoteMode::RANDOM;
 	}
 	else if (preset == ArpPreset::WALK) {
-		mode = ArpMode::ARP;
+		if (mode == ArpMode::OFF) {
+			mode = ArpMode::ARP;
+		}
 		octaveMode = ArpOctaveMode::ALTERNATE;
 		noteMode = ArpNoteMode::WALK2;
 	}
 	else if (preset == ArpPreset::CUSTOM) {
-		mode = ArpMode::ARP;
+		if (mode == ArpMode::OFF) {
+			mode = ArpMode::ARP;
+		}
 		// Although CUSTOM has octaveMode and noteMode freely setable, when we select CUSTOM from the preset
 		// menu shortcut, we can provide here some default starting settings that user can change later with the
 		// menus.

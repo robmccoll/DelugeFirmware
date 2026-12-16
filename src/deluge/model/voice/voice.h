@@ -140,6 +140,9 @@ private:
 	// phaseShift);
 	bool delete_this_voice_{false};
 	float noisePinkB0{0.0f}, noisePinkB1{0.0f}, noisePinkB2{0.0f}, noiseBrown{0.0f}, noisePrevWhite{0.0f};
+	uint16_t lfsrState{0x7FFF};
+	float lfsrPhase{0.0f};
+	int32_t lfsrCurrentSample{2147483000};
 
 	void renderBasicSource(Sound& sound, ParamManagerForTimeline* paramManager, int32_t s, int32_t* oscBuffer,
 	                       int32_t numSamples, bool stereoBuffer, int32_t sourceAmplitude,

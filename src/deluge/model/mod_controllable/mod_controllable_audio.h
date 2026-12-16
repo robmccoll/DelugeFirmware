@@ -111,6 +111,7 @@ public:
 	FilterRoute filterRoute;
 
 	// Mod FX
+	NoiseMode noiseMode_{NoiseMode::STANDARD};
 	ModFXType modFXType_;
 	ModFXProcessor modfx{};
 	RMSFeedbackCompressor compressor;

@@ -533,6 +533,14 @@ enum class OldArpMode {
 enum class ArpMode {
 	OFF,
 	ARP,
+	FRAME_50HZ,
+	FRAME_60HZ,
+};
+
+enum class NoiseMode : uint8_t {
+	STANDARD = 0,
+	LFSR_15BIT = 1,
+	LFSR_7BIT = 2,
 };
 
 enum class ArpPreset {
