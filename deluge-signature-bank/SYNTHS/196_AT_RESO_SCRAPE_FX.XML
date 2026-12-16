@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sound
+	firmwareVersion="c1.3.0"
+	earliestCompatibleFirmware="4.1.0-alpha"
+	polyphonic="mono"
+	voicePriority="1"
+	mode="subtractive"
+	noiseMode="lfsr15"
+	modFXType="vinyl"
+	lpfMode="SVF_Band"
+	hpfMode="HPLadder"
+	filterRoute="H2L"
+	maxVoices="8">
+	<osc1
+		type="karplusStrong"
+		retrigPhase="-1" />
+	<osc2
+		type="saw"
+		retrigPhase="-1" />
+	<lfo1 type="sine" syncLevel="0" syncType="0" />
+	<lfo2 type="triangle" syncLevel="0" syncType="0" />
+	<lfo3 type="sine" syncLevel="0" syncType="0" />
+	<lfo4 type="sine" syncLevel="0" syncType="0" />
+	<unison num="1" detune="8" spread="0" />
+	<delay pingPong="1" analog="0" syncLevel="7" syncType="0" />
+	<defaultParams
+		oscAVolume="0x66666666"
+		oscAPulseWidth="0x00000000"
+		oscAWavetablePosition="0x59999999"
+		oscBVolume="0x80000001"
+		oscBPulseWidth="0x00000000"
+		oscBWavetablePosition="0x00000000"
+		noiseVolume="0x39999999"
+		noiseColor="0xD3333334"
+		volume="0x39999999"
+		pan="0x00000000"
+		lpfFrequency="0x3D70A3D7"
+		lpfResonance="0x53333333"
+		lpfMorph="0x80000001"
+		hpfFrequency="0x80000001"
+		hpfResonance="0x80000001"
+		hpfMorph="0x80000001"
+		lfo1Rate="0x0CCCCCCD"
+		lfo2Rate="0x00000000"
+		reverbAmount="0xE0000000"
+		delayFeedback="0xA0000001"
+		delayRate="0x00000000"
+		modFXDepth="0x46666666"
+		modFXRate="0xF3333333"
+		modFXOffset="0x00000000"
+		modFXFeedback="0x80000001"
+		oscAChar="0x00000000"
+		oscBChar="0x00000000"
+		noiseColorMod="0x00000000"
+		modFXOffsetMod="0x00000000"
+		modFXFeedbackMod="0x00000000"
+		busFoldMod="0x00000000">
+		<envelope1
+			attack="0x9999999A"
+			decay="0x26666666"
+			sustain="0x4CCCCCCC"
+			release="0xD999999A" />
+		<envelope2
+			attack="0x86666667"
+			decay="0x0CCCCCCD"
+			sustain="0x19999999"
+			release="0xD999999A" />
+		<patchCables>
+			<patchCable source="oscAAudio" destination="lpfFrequency" amount="0x46666666" />
+			<patchCable source="envFollower" destination="modFXFeedbackMod" amount="0x40000000" />
+		</patchCables>
+	</defaultParams>
+</sound>
