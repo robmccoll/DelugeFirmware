@@ -18,6 +18,7 @@
 #pragma once
 
 #include "definitions_cxx.hpp"
+#include "dsp/oscillators/custom_oscillators.h"
 #include "model/sample/sample.h"
 #include <gsl/gsl>
 
@@ -48,4 +49,6 @@ public:
 	VoiceSample* voiceSample = nullptr;
 	LivePitchShifter* livePitchShifter = nullptr;
 	gsl::owner<DxVoice*> dxVoice = nullptr;
+	uint32_t extraPhases[6]{};
+	deluge::dsp::KarplusState* karplusState{nullptr};
 };

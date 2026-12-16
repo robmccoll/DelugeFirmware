@@ -88,6 +88,19 @@ bool VoiceUnisonPartSource::noteOn(Voice* voice, Source* source, VoiceSamplePlay
 		if (oscRetriggerPhase != 0xFFFFFFFF) {
 			oscPos = getOscInitialPhaseForZero(source->oscType) + oscRetriggerPhase;
 		}
+		if (synthMode != SynthMode::FM && source->oscType == OscType::SUPERSAW && resetEverything) {
+			for (int i = 0; i < 6; ++i) {
+				extraPhases[i] = oscPos + 0x24924924u * static_cast<uint32_t>(i + 1);
+			}
+		}
+		else if (synthMode != SynthMode::FM && source->oscType == OscType::KARPLUS_STRONG) {
+			if (karplusState == nullptr) {
+				karplusState = (deluge::dsp::KarplusState*)delugeAlloc(sizeof(deluge::dsp::KarplusState));
+			}
+			if (karplusState != nullptr) {
+				karplusState->excite(velocity, oscPos ^ (static_cast<uint32_t>(velocity) * 0x9E3779B9u));
+			}
+		}
 	}
 
 	if (resetEverything) {
@@ -108,6 +121,11 @@ void VoiceUnisonPartSource::unassign(bool deletingSong) {
 	if (dxVoice != nullptr) {
 		dxEngine->dxVoiceUnassigned(dxVoice);
 		dxVoice = nullptr;
+	}
+
+	if (karplusState != nullptr) {
+		delugeDealloc(karplusState);
+		karplusState = nullptr;
 	}
 
 	if (livePitchShifter != nullptr) {

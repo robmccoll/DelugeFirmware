@@ -172,6 +172,7 @@ bool Voice::noteOn(ModelStackWithSoundFlags* modelStack, int32_t newNoteCodeBefo
 		modulatorAmplitudeLastTime.fill(0);
 		overallOscAmplitudeLastTime = 0;
 		doneFirstRender = false;
+	noisePinkB0 = noisePinkB1 = noisePinkB2 = noiseBrown = noisePrevWhite = 0.0f;
 		filterSet.reset();
 
 		lastSaturationTanHWorkingValue[0] = 2147483648;
@@ -1146,11 +1147,47 @@ skipAutoRelease: {}
 		// Perform the same limiting that we do above for the oscillators
 		int32_t noiseAmplitude = std::min(n, (int32_t)268435455) >> 2;
 
+		int32_t noiseColorParam = paramManager->getUnpatchedParamSet()->getValue(params::UNPATCHED_NOISE_COLOR);
 		int32_t* __restrict__ thisSample = oscBuffer;
-		do {
-			*thisSample = multiply_32x32_rshift32(getNoise(), noiseAmplitude);
-			thisSample++;
-		} while (thisSample != oscBufferEnd);
+		if (noiseColorParam > -67108864 && noiseColorParam < 67108864) {
+			do {
+				*thisSample = multiply_32x32_rshift32(getNoise(), noiseAmplitude);
+				thisSample++;
+			} while (thisSample != oscBufferEnd);
+		}
+		else {
+			float color = static_cast<float>(noiseColorParam) / 2147483648.0f; // -1 (Brown/Pink) .. +1 (Blue/Violet)
+			do {
+				float white = static_cast<float>(getNoise()) / 2147483648.0f;
+				float colored = white;
+				if (color < 0.0f) {
+					float c = -color;
+					// 3-pole pink filter + leaky brown integrator
+					noisePinkB0 = 0.99765f * noisePinkB0 + white * 0.0990460f;
+					noisePinkB1 = 0.96300f * noisePinkB1 + white * 0.2965164f;
+					noisePinkB2 = 0.57000f * noisePinkB2 + white * 1.0526913f;
+					float pink = (noisePinkB0 + noisePinkB1 + noisePinkB2 + white * 0.1848f) * 0.25f;
+					noiseBrown = 0.992f * noiseBrown + white * 0.14f;
+					if (c <= 0.5f) {
+						float t = c * 2.0f;
+						colored = white * (1.0f - t) + pink * t;
+					}
+					else {
+						float t = (c - 0.5f) * 2.0f;
+						colored = pink * (1.0f - t) + noiseBrown * t;
+					}
+				}
+				else {
+					// Blue/Violet: 1st-order differentiator
+					float diff = (white - noisePrevWhite) * 0.65f;
+					noisePrevWhite = white;
+					colored = white * (1.0f - color) + diff * color;
+				}
+				int32_t nq = static_cast<int32_t>(std::clamp(colored * 2147483000.0f, -2147483000.0f, 2147483000.0f));
+				*thisSample = multiply_32x32_rshift32(nq, noiseAmplitude);
+				thisSample++;
+			} while (thisSample != oscBufferEnd);
+		}
 
 		anythingInOscBuffer = true;
 	}
@@ -1353,7 +1390,8 @@ cantBeDoingOscSyncForFirstOsc:
 					    oscType, 0, spareRenderingBuffer[s + 2], spareRenderingBuffer[s + 2] + numSamples, numSamples,
 					    phaseIncrements[s], pulseWidth, &unisonParts[u].sources[s].oscPos, false, 0,
 					    doingOscSyncThisOscillator, oscSyncPos[u], phaseIncrements[0], sound.oscRetriggerPhase[s],
-					    sourceWaveIndexIncrements[s], sourceWaveIndexesLastTime[s], waveTable);
+					    sourceWaveIndexIncrements[s], sourceWaveIndexesLastTime[s], waveTable,
+					    unisonParts[u].sources[s].extraPhases, unisonParts[u].sources[s].karplusState);
 
 					// Sine and triangle waves come out bigger in fixed-amplitude rendering (for arbitrary reasons), so
 					// we need to compensate
@@ -2492,7 +2530,8 @@ dontUseCache: {}
 			                           numSamples, phaseIncrement, pulseWidth, &unisonParts[u].sources[s].oscPos, true,
 			                           amplitudeIncrement, doOscSync, oscSyncPosThisUnison,
 			                           oscSyncPhaseIncrementsThisUnison, oscRetriggerPhase, waveIndexIncrement,
-			                           sourceWaveIndexesLastTime[s], waveTable);
+			                           sourceWaveIndexesLastTime[s], waveTable, unisonParts[u].sources[s].extraPhases,
+			                           unisonParts[u].sources[s].karplusState);
 
 			if (stereoBuffer) {
 				// TODO: if render buffer was typed we could use addPannedMono()

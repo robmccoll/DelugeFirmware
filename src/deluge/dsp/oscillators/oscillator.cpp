@@ -29,12 +29,39 @@ Oscillator::renderOsc(OscType type, int32_t amplitude, int32_t* bufferStart, int
                       uint32_t phaseIncrement, uint32_t pulseWidth, uint32_t* startPhase, bool applyAmplitude,
                       int32_t amplitudeIncrement, bool doOscSync, uint32_t resetterPhase,
                       uint32_t resetterPhaseIncrement, uint32_t retriggerPhase, int32_t waveIndexIncrement,
-                      int sourceWaveIndexLastTime, WaveTable* waveTable) {
+                      int sourceWaveIndexLastTime, WaveTable* waveTable,
+                      uint32_t* extraPhases, KarplusState* karplusState) {
 
 	// We save a decent bit of processing power by grabbing a local copy of the phase to work with, and just
 	// incrementing the startPhase once
 	uint32_t phase = *startPhase;
 	*startPhase += phaseIncrement * numSamples;
+
+	if (type == OscType::KARPLUS_STRONG) {
+		renderKarplusStrong(karplusState, amplitude, bufferStart, numSamples, phaseIncrement, pulseWidth,
+		                    sourceWaveIndexLastTime, applyAmplitude, amplitudeIncrement);
+		return;
+	}
+	if (type == OscType::SUPERSAW) {
+		renderSuperSaw(extraPhases, startPhase, amplitude, bufferStart, numSamples, phaseIncrement, pulseWidth,
+		               sourceWaveIndexLastTime, applyAmplitude, amplitudeIncrement);
+		return;
+	}
+	if (type == OscType::MORPH) {
+		renderMorphOsc(startPhase, amplitude, bufferStart, numSamples, phaseIncrement, pulseWidth,
+		               sourceWaveIndexLastTime, applyAmplitude, amplitudeIncrement);
+		return;
+	}
+	if (type == OscType::FORMANT) {
+		renderFormantOsc(startPhase, amplitude, bufferStart, numSamples, phaseIncrement, pulseWidth,
+		                 sourceWaveIndexLastTime, applyAmplitude, amplitudeIncrement);
+		return;
+	}
+	if (type == OscType::ADDITIVE) {
+		renderAdditiveOsc(startPhase, amplitude, bufferStart, numSamples, phaseIncrement, pulseWidth,
+		                  sourceWaveIndexLastTime, applyAmplitude, amplitudeIncrement);
+		return;
+	}
 
 	bool doPulseWave = false;
 

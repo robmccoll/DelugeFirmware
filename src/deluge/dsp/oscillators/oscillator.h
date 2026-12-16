@@ -16,6 +16,7 @@
  */
 #pragma once
 
+#include "dsp/oscillators/custom_oscillators.h"
 #include "storage/wave_table/wave_table.h"
 namespace deluge::dsp {
 
@@ -29,7 +30,8 @@ public:
 	                      uint32_t phaseIncrement, uint32_t pulseWidth, uint32_t* startPhase, bool applyAmplitude,
 	                      int32_t amplitudeIncrement, bool doOscSync, uint32_t resetterPhase,
 	                      uint32_t resetterPhaseIncrement, uint32_t retriggerPhase, int32_t waveIndexIncrement,
-	                      int sourceWaveIndexLastTime, WaveTable* waveTable);
+	                      int sourceWaveIndexLastTime, WaveTable* waveTable,
+	                      uint32_t* extraPhases = nullptr, KarplusState* karplusState = nullptr);
 };
 
 } // namespace deluge::dsp
