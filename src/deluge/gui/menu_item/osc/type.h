@@ -112,6 +112,8 @@ public:
 			options.emplace_back(l10n::getView(STRING_FOR_DX7));
 		}
 
+		options.emplace_back(l10n::getView(STRING_FOR_RING_AM_FILTER));
+
 		if (AudioEngine::micPluggedIn || AudioEngine::lineInPluggedIn) {
 			options.emplace_back(l10n::getView(STRING_FOR_INPUT_LEFT));
 			options.emplace_back(l10n::getView(STRING_FOR_INPUT_RIGHT));
@@ -145,7 +147,7 @@ public:
 		if (osc_type == OscType::DX7 || osc_type == OscType::KARPLUS_STRONG || osc_type == OscType::SUPERSAW
 		    || osc_type == OscType::MORPH || osc_type == OscType::FORMANT || osc_type == OscType::ADDITIVE
 		    || osc_type == OscType::PHASE_DISTORTION || osc_type == OscType::WAVEFOLDER
-		    || osc_type == OscType::MODAL || osc_type == OscType::GRANULAR) {
+		    || osc_type == OscType::MODAL || osc_type == OscType::GRANULAR || osc_type == OscType::RING_AM_FILTER) {
 			const auto option = getOptions(OptType::FULL)[getValue()].data();
 			return image.drawStringCentered(option, slot.start_x, slot.start_y + kHorizontalMenuSlotYOffset + 5,
 			                                kTextTitleSpacingX, kTextTitleSizeY, slot.width);

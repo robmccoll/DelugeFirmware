@@ -2503,6 +2503,110 @@ dontUseCache: {}
 				}
 			}
 		}
+		else if (sound.sources[s].oscType == OscType::RING_AM_FILTER) {
+			if (s == 1) {
+				auto& srcState = unisonParts[u].sources[1];
+				uint32_t phase = srcState.oscPos;
+
+				float waveNorm =
+				    std::clamp(static_cast<float>(paramFinalValues[params::LOCAL_OSC_A_WAVE_INDEX + 1]) * (1.0f / 2147483648.0f)
+				                   * 0.5f
+				                   + 0.5f,
+				               0.0f, 1.0f);
+				float ringAmt = 0.0f;
+				bool isBipolarRing = false;
+				if (waveNorm > 0.67f) {
+					ringAmt = (waveNorm - 0.67f) * 3.030303f;
+					isBipolarRing = true;
+				}
+				else if (waveNorm > 0.33f) {
+					ringAmt = (waveNorm - 0.33f) * 2.941176f;
+				}
+
+				float pwNorm = static_cast<float>(paramFinalValues[params::LOCAL_OSC_A_PHASE_WIDTH + 1])
+				               * (1.0f / 2147483648.0f);
+				float baseW = static_cast<float>(phaseIncrement) * (6.2831853f / 4294967296.0f);
+				float cutoffScale = exp2f(pwNorm * 4.0f);
+				float f = std::clamp(baseW * cutoffScale, 0.01f, 0.85f);
+
+				float charNorm =
+				    static_cast<float>(paramFinalValues[params::LOCAL_OSC_A_CHAR + 1]) * (1.0f / 2147483648.0f);
+				int svfMode = 0; // 0=LP, 1=BP, 2=HP
+				float resNorm = 0.0f;
+				if (charNorm < -0.33f) {
+					svfMode = 0;
+					resNorm = (charNorm + 1.0f) * 1.492537f;
+				}
+				else if (charNorm <= 0.33f) {
+					svfMode = 1;
+					resNorm = (charNorm + 0.33f) * 1.515151f;
+				}
+				else {
+					svfMode = 2;
+					resNorm = (charNorm - 0.33f) * 1.492537f;
+				}
+				float q = std::clamp(1.0f - 0.88f * resNorm, 0.10f, 1.0f);
+
+				float wet = std::clamp(static_cast<float>(sourceAmplitude) * (1.0f / 536870912.0f), 0.0f, 1.0f);
+				float wetInc = static_cast<float>(amplitudeIncrement) * (1.0f / 536870912.0f);
+
+				float lpL = srcState.serialLpL;
+				float bpL = srcState.serialBpL;
+				float lpR = srcState.serialLpR;
+				float bpR = srcState.serialBpR;
+
+				constexpr float kInvQ31 = 1.0f / 2147483648.0f;
+				constexpr float kQ31Scale = 2147483647.0f;
+
+				for (int32_t i = 0; i < numSamples; i++) {
+					phase += phaseIncrement;
+					float pNorm = static_cast<float>(static_cast<int32_t>(phase)) * kInvQ31;
+					float carrier = 4.0f * pNorm * (1.0f - std::abs(pNorm));
+					float modGain = isBipolarRing
+					                    ? ((1.0f - ringAmt) + ringAmt * carrier)
+					                    : ((1.0f - ringAmt) + ringAmt * (0.5f + 0.5f * carrier));
+
+					if (stereoBuffer) {
+						float dryL = static_cast<float>(oscBuffer[(i << 1)]) * kInvQ31;
+						float dryR = static_cast<float>(oscBuffer[(i << 1) + 1]) * kInvQ31;
+						float inL = dryL * modGain;
+						float inR = dryR * modGain;
+
+						float hpL = inL - lpL - q * bpL;
+						bpL += f * hpL;
+						lpL += f * bpL;
+						float hpR = inR - lpR - q * bpR;
+						bpR += f * hpR;
+						lpR += f * bpR;
+
+						float filtL = (svfMode == 0) ? lpL : ((svfMode == 1) ? bpL : hpL);
+						float filtR = (svfMode == 0) ? lpR : ((svfMode == 1) ? bpR : hpR);
+
+						float outL = std::clamp(dryL * (1.0f - wet) + filtL * wet, -0.999f, 0.999f);
+						float outR = std::clamp(dryR * (1.0f - wet) + filtR * wet, -0.999f, 0.999f);
+						oscBuffer[(i << 1)] = static_cast<int32_t>(outL * kQ31Scale);
+						oscBuffer[(i << 1) + 1] = static_cast<int32_t>(outR * kQ31Scale);
+					}
+					else {
+						float dry = static_cast<float>(oscBuffer[i]) * kInvQ31;
+						float in = dry * modGain;
+						float hp = in - lpL - q * bpL;
+						bpL += f * hp;
+						lpL += f * bpL;
+						float filt = (svfMode == 0) ? lpL : ((svfMode == 1) ? bpL : hp);
+						float out = std::clamp(dry * (1.0f - wet) + filt * wet, -0.999f, 0.999f);
+						oscBuffer[i] = static_cast<int32_t>(out * kQ31Scale);
+					}
+					wet = std::clamp(wet + wetInc, 0.0f, 1.0f);
+				}
+
+				srcState.oscPos = phase;
+				srcState.serialLpL = lpL;
+				srcState.serialBpL = bpL;
+				srcState.serialLpR = lpR;
+				srcState.serialBpR = bpR;
+			}
+		}
 		else if (sound.sources[s].oscType == OscType::DX7) {
 			static int32_t uniBuf[DX_MAX_N] __attribute__((aligned(CACHE_LINE_SIZE)));
 			memset(uniBuf, 0, sizeof uniBuf);

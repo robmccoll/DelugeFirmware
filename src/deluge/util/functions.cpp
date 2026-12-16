@@ -765,6 +765,8 @@ char const* oscTypeToString(OscType oscType) {
 		return "modal";
 	case OscType::GRANULAR:
 		return "granular";
+	case OscType::RING_AM_FILTER:
+		return "ringAMFilter";
 
 	case OscType::INPUT_L:
 		return "inLeft";
@@ -832,6 +834,9 @@ OscType stringToOscType(char const* string) {
 	}
 	else if (!strcmp(string, "granular")) {
 		return OscType::GRANULAR;
+	}
+	else if (!strcmp(string, "ringAMFilter")) {
+		return OscType::RING_AM_FILTER;
 	}
 	else if (!strcmp(string, "inLeft")) {
 		return OscType::INPUT_L;

@@ -53,4 +53,8 @@ public:
 	deluge::dsp::KarplusState* karplusState{nullptr};
 	deluge::dsp::ModalState* modalState{nullptr};
 	deluge::dsp::GranularState* granularState{nullptr};
+	float serialLpL{0.0f};
+	float serialBpL{0.0f};
+	float serialLpR{0.0f};
+	float serialBpR{0.0f};
 };

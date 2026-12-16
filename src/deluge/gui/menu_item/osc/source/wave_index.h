@@ -38,7 +38,7 @@ public:
 		}
 		return util::one_of(source.oscType, {OscType::KARPLUS_STRONG, OscType::SUPERSAW, OscType::MORPH,
 		                                     OscType::FORMANT, OscType::ADDITIVE, OscType::PHASE_DISTORTION,
-		                                     OscType::WAVEFOLDER, OscType::MODAL, OscType::GRANULAR});
+		                                     OscType::WAVEFOLDER, OscType::MODAL, OscType::GRANULAR, OscType::RING_AM_FILTER});
 	}
 
 	[[nodiscard]] RenderingStyle getRenderingStyle() const override { return SLIDER; }

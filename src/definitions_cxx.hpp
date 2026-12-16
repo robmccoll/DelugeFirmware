@@ -379,6 +379,7 @@ enum class OscType : uint8_t {
 	GRANULAR,
 	SAMPLE,
 	DX7,
+	RING_AM_FILTER,
 	INPUT_L,
 	INPUT_R,
 	INPUT_STEREO,

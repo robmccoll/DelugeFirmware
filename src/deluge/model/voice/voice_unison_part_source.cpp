@@ -121,6 +121,10 @@ bool VoiceUnisonPartSource::noteOn(Voice* voice, Source* source, VoiceSamplePlay
 
 	if (resetEverything) {
 		carrierFeedback = 0;
+		serialLpL = 0.0f;
+		serialBpL = 0.0f;
+		serialLpR = 0.0f;
+		serialBpR = 0.0f;
 	}
 
 	return true;
