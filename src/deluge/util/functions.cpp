@@ -898,6 +898,8 @@ char const* fxTypeToString(ModFXType fxType) {
 		return "tape";
 	case ModFXType::VINYL:
 		return "vinyl";
+	case ModFXType::WIDENER:
+		return "widener";
 
 	default:
 		return "none";
@@ -931,6 +933,9 @@ ModFXType stringToFXType(char const* string) {
 	}
 	else if (!strcmp(string, "vinyl")) {
 		return ModFXType::VINYL;
+	}
+	else if (!strcmp(string, "widener")) {
+		return ModFXType::WIDENER;
 	}
 	else {
 		return ModFXType::NONE;

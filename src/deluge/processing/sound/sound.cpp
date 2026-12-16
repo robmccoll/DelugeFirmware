@@ -333,7 +333,7 @@ ModFXType Sound::getModFXType() {
 bool Sound::setModFXType(ModFXType newType) {
 
 	if (util::one_of(newType, {ModFXType::FLANGER, ModFXType::CHORUS, ModFXType::CHORUS_STEREO, ModFXType::WARBLE,
-	                           ModFXType::DIMENSION, ModFXType::TAPE, ModFXType::VINYL})) {
+	                           ModFXType::DIMENSION, ModFXType::TAPE, ModFXType::VINYL, ModFXType::WIDENER})) {
 		modfx.setupBuffer();
 		disableGrain();
 	}

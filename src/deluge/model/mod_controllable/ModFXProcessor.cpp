@@ -66,6 +66,10 @@ void ModFXProcessor::processModFX(std::span<StereoSample> buffer, const ModFXTyp
 			processVinyl(buffer, modFXRate, modFXDepth, unpatchedParams);
 			return;
 		}
+		if (modFXType == ModFXType::WIDENER) {
+			processWidener(buffer, modFXRate, modFXDepth, unpatchedParams);
+			return;
+		}
 
 		LFOType modFXLFOWaveType{};
 		int32_t modFXDelayOffset{};
@@ -111,6 +115,7 @@ void ModFXProcessor::processModFX(std::span<StereoSample> buffer, const ModFXTyp
 		case ModFXType::GRAIN:
 		case ModFXType::TAPE:
 		case ModFXType::VINYL:
+		case ModFXType::WIDENER:
 			break;
 		case ModFXType::DIMENSION:
 			processModFXBuffer<ModFXType::DIMENSION>(buffer, modFXRate, modFXDepth, modFXLFOWaveType, modFXDelayOffset,
@@ -327,10 +332,14 @@ void ModFXProcessor::processTape(std::span<StereoSample> buffer, int32_t modFXRa
 	float biasOffset = fastTanh(bias);
 	float invDriveNorm = 1.0f / std::max(0.5f, fastTanh(drive * 0.85f));
 
-	// Offset param -> tape tone / HF damping (0 = bright ~16 kHz, 1 = warm lo-fi ~2.0 kHz)
+	// Offset param -> tape tone / HF damping + bias-coupled roll-off from saturation drive
 	float toneParam = unpatchedToUnit(unpatchedParams->getValue(deluge::modulation::params::UNPATCHED_MOD_FX_OFFSET));
-	float cutoffHz = 16000.0f * std::pow(0.125f, toneParam);
-	float lpCoeff = 1.0f - std::exp(-kTwoPi * cutoffHz / static_cast<float>(kSampleRate));
+	float cutoffHz = 16000.0f * std::pow(0.125f, toneParam) * (1.0f - satParam * 0.42f);
+	float lpCoeff = 1.0f - std::exp(-kTwoPi * std::max(800.0f, cutoffHz) / static_cast<float>(kSampleRate));
+	// Head-bump (~75 Hz shelf) & subsonic DC-block (~22 Hz)
+	constexpr float kBumpCoeff = 0.0106f;
+	constexpr float kDcCoeff = 0.0031f;
+	float bumpGain = 0.16f + satParam * 0.14f;
 
 	// Subtle tape hiss scaled with saturation
 	float hissAmp = satParam * 0.0025f;
@@ -375,12 +384,20 @@ void ModFXProcessor::processTape(std::span<StereoSample> buffer, int32_t modFXRa
 		float satL = (satParam > 0.005f) ? (fastTanh((inL + nL) * drive + bias) - biasOffset) * invDriveNorm : (inL + nL);
 		float satR = (satParam > 0.005f) ? (fastTanh((inR + nR) * drive + bias) - biasOffset) * invDriveNorm : (inR + nR);
 
-		// Tape head HF roll-off
+		// Tape head HF roll-off + 75 Hz head-bump
 		tapeLpL += lpCoeff * (satL - tapeLpL);
 		tapeLpR += lpCoeff * (satR - tapeLpR);
+		tapeDcHpL += kDcCoeff * (tapeLpL - tapeDcHpL);
+		tapeDcHpR += kDcCoeff * (tapeLpR - tapeDcHpR);
+		float cleanL = tapeLpL - tapeDcHpL;
+		float cleanR = tapeLpR - tapeDcHpR;
+		tapeBumpLpL += kBumpCoeff * (cleanL - tapeBumpLpL);
+		tapeBumpLpR += kBumpCoeff * (cleanR - tapeBumpLpR);
+		float outL = cleanL + tapeBumpLpL * bumpGain;
+		float outR = cleanR + tapeBumpLpR * bumpGain;
 
-		sample.l = static_cast<q31_t>(std::clamp(tapeLpL * kBusScale, -2147483000.0f, 2147483000.0f));
-		sample.r = static_cast<q31_t>(std::clamp(tapeLpR * kBusScale, -2147483000.0f, 2147483000.0f));
+		sample.l = static_cast<q31_t>(std::clamp(outL * kBusScale, -2147483000.0f, 2147483000.0f));
+		sample.r = static_cast<q31_t>(std::clamp(outR * kBusScale, -2147483000.0f, 2147483000.0f));
 
 		tapeWowPhase += wowInc;
 		if (tapeWowPhase >= kTwoPi) {
@@ -429,9 +446,10 @@ void ModFXProcessor::processVinyl(std::span<StereoSample> buffer, int32_t modFXR
 	for (StereoSample& sample : buffer) {
 		modFXBuffer[modFXBufferWriteIndex] = sample;
 
-		// Turntable off-center pitch warp
+		// Turntable off-center pitch warp + periodic belt-sag dip at high wear
 		float warpMod = std::sin(vinylWarpPhase);
-		float delay = std::clamp(kCenterDelay + warpMod * warpExcursion, 2.0f,
+		float sag = (wearParam > 0.65f) ? std::max(0.0f, std::sin(vinylWarpPhase * 0.25f) - 0.72f) * (wearParam - 0.65f) * 380.0f : 0.0f;
+		float delay = std::clamp(kCenterDelay + warpMod * warpExcursion + sag, 2.0f,
 		                         static_cast<float>(kModFXBufferSize - 3));
 		int32_t dInt = static_cast<int32_t>(delay);
 		float frac = delay - static_cast<float>(dInt);
@@ -485,8 +503,10 @@ void ModFXProcessor::processVinyl(std::span<StereoSample> buffer, int32_t modFXR
 		vinylPopBody = nextBody;
 		float popOut = vinylPopEnv + vinylPopBody * 0.5f;
 
-		float outL = vinylToneLpL + vinylHissLpL * hissAmp + vinylCrackleEnvL + popOut;
-		float outR = vinylToneLpR + vinylHissLpR * hissAmp + vinylCrackleEnvR + popOut * 0.85f;
+		float crackleL = vinylCrackleEnvL + vinylCrackleEnvR * 0.25f;
+		float crackleR = vinylCrackleEnvR + vinylCrackleEnvL * 0.25f;
+		float outL = vinylToneLpL + vinylHissLpL * hissAmp + crackleL + popOut;
+		float outR = vinylToneLpR + vinylHissLpR * hissAmp + crackleR + popOut * 0.82f;
 
 		sample.l = static_cast<q31_t>(std::clamp(outL * kBusScale, -2147483000.0f, 2147483000.0f));
 		sample.r = static_cast<q31_t>(std::clamp(outR * kBusScale, -2147483000.0f, 2147483000.0f));
@@ -494,6 +514,64 @@ void ModFXProcessor::processVinyl(std::span<StereoSample> buffer, int32_t modFXR
 		vinylWarpPhase += warpInc;
 		if (vinylWarpPhase >= kTwoPi) {
 			vinylWarpPhase -= kTwoPi;
+		}
+		modFXBufferWriteIndex = (modFXBufferWriteIndex + 1) & kModFXBufferIndexMask;
+	}
+}
+
+void ModFXProcessor::processWidener(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
+                                    UnpatchedParamSet* unpatchedParams) {
+	if (!modFXBuffer) {
+		setupBuffer();
+		if (!modFXBuffer) {
+			return;
+		}
+	}
+
+	float width = std::clamp(static_cast<float>(modFXDepth) / static_cast<float>(ONE_Q31), 0.0f, 1.0f);
+	float lfoHz = rateToHz(modFXRate, 0.15f, 1.5f);
+	float lfoInc = kTwoPi * lfoHz / static_cast<float>(kSampleRate);
+	float delayParam = unpatchedToUnit(unpatchedParams->getValue(deluge::modulation::params::UNPATCHED_MOD_FX_FEEDBACK));
+	float baseDelay = 22.0f + delayParam * 770.0f;
+	float xoverParam = unpatchedToUnit(unpatchedParams->getValue(deluge::modulation::params::UNPATCHED_MOD_FX_OFFSET));
+	float xoverHz = 80.0f + xoverParam * 220.0f;
+	float xoverCoeff = 1.0f - std::exp(-kTwoPi * xoverHz / static_cast<float>(kSampleRate));
+
+	float sideGain = 1.0f + width * 1.15f;
+	float haasWet = width * 0.45f;
+
+	for (StereoSample& sample : buffer) {
+		modFXBuffer[modFXBufferWriteIndex] = sample;
+
+		float inL = static_cast<float>(sample.l) * kBusNorm;
+		float inR = static_cast<float>(sample.r) * kBusNorm;
+
+		float mid = 0.5f * (inL + inR);
+		float side = 0.5f * (inL - inR);
+		widenerBassLp += xoverCoeff * (mid - widenerBassLp);
+		float midHigh = mid - widenerBassLp;
+
+		float d = std::clamp(baseDelay + std::sin(widenerLfoPhase) * (width * 18.0f), 2.0f,
+		                     static_cast<float>(kModFXBufferSize - 3));
+		int32_t dInt = static_cast<int32_t>(d);
+		float frac = d - static_cast<float>(dInt);
+		uint16_t idx0 = (modFXBufferWriteIndex - dInt) & kModFXBufferIndexMask;
+		uint16_t idx1 = (modFXBufferWriteIndex - dInt - 1) & kModFXBufferIndexMask;
+		float delayedR = (static_cast<float>(modFXBuffer[idx0].r)
+		                  + frac * static_cast<float>(modFXBuffer[idx1].r - modFXBuffer[idx0].r))
+		                 * kBusNorm;
+		float delayedHighR = delayedR - widenerBassLp;
+
+		float wideSide = side * sideGain;
+		float outL = widenerBassLp + midHigh + wideSide;
+		float outR = widenerBassLp + (midHigh * (1.0f - haasWet) + delayedHighR * haasWet) - wideSide;
+
+		sample.l = static_cast<q31_t>(std::clamp(outL * kBusScale, -2147483000.0f, 2147483000.0f));
+		sample.r = static_cast<q31_t>(std::clamp(outR * kBusScale, -2147483000.0f, 2147483000.0f));
+
+		widenerLfoPhase += lfoInc;
+		if (widenerLfoPhase >= kTwoPi) {
+			widenerLfoPhase -= kTwoPi;
 		}
 		modFXBufferWriteIndex = (modFXBufferWriteIndex + 1) & kModFXBufferIndexMask;
 	}
@@ -509,6 +587,9 @@ void ModFXProcessor::resetMemory() {
 		memset(&phaserMemory, 0, sizeof(phaserMemory));
 	}
 	tapeLpL = tapeLpR = 0.0f;
+	tapeBumpLpL = tapeBumpLpR = 0.0f;
+	tapeDcHpL = tapeDcHpR = 0.0f;
+	widenerBassLp = 0.0f;
 	vinylHissLpL = vinylHissLpR = 0.0f;
 	vinylCrackleEnvL = vinylCrackleEnvR = 0.0f;
 	vinylPopEnv = vinylPopBody = vinylPopBodyPrev = 0.0f;

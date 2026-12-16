@@ -51,6 +51,8 @@ class ModFXProcessor {
 	                 UnpatchedParamSet* unpatchedParams);
 	void processVinyl(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
 	                  UnpatchedParamSet* unpatchedParams);
+	void processWidener(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
+	                    UnpatchedParamSet* unpatchedParams);
 
 	uint32_t nextRand() {
 		fxRng ^= fxRng << 13;
@@ -85,6 +87,12 @@ public:
 	float tapeFlutterPhase{0.0f};
 	float tapeLpL{0.0f};
 	float tapeLpR{0.0f};
+	float tapeBumpLpL{0.0f};
+	float tapeBumpLpR{0.0f};
+	float tapeDcHpL{0.0f};
+	float tapeDcHpR{0.0f};
+	float widenerBassLp{0.0f};
+	float widenerLfoPhase{0.0f};
 	float vinylWarpPhase{0.0f};
 	float vinylHissLpL{0.0f};
 	float vinylHissLpR{0.0f};

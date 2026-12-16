@@ -4,6 +4,7 @@
 #include "digital.hpp"
 #include "freeverb/freeverb.hpp"
 #include "mutable.hpp"
+#include "plate.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <variant>
@@ -16,6 +17,7 @@ public:
 		FREEVERB = 0, // Freeverb is the original
 		MUTABLE,
 		DIGITAL,
+		PLATE,
 	};
 
 	Reverb() : base_(&std::get<reverb::Freeverb>(reverb_)) {
@@ -40,6 +42,9 @@ public:
 		case Model::MUTABLE:
 			base_ = &reverb_.emplace<reverb::Mutable>();
 			break;
+		case Model::PLATE:
+			base_ = &reverb_.emplace<reverb::Plate>();
+			break;
 		}
 		base_->setRoomSize(room_size_);
 		base_->setDamping(damping_);
@@ -62,6 +67,9 @@ public:
 			break;
 		case Model::DIGITAL:
 			reverb_as<Digital>().process(input, output);
+			break;
+		case Model::PLATE:
+			reverb_as<Plate>().process(input, output);
 			break;
 		}
 	}
@@ -112,7 +120,8 @@ private:
 	std::variant<         //<
 	    reverb::Freeverb, //<
 	    reverb::Mutable,  //<
-	    reverb::Digital   //<
+	    reverb::Digital,  //<
+	    reverb::Plate     //<
 	    >
 	    reverb_{};
 
