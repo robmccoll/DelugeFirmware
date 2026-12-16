@@ -1,0 +1,1792 @@
+From a7accbbaf5067a9f1d05e8550f0345b963dd4ef3 Mon Sep 17 00:00:00 2001
+From: Deluge QOA Builder <dev@localhost>
+Date: Tue, 15 Dec 2026 11:59:51 +0000
+Subject: [PATCH] Add QOA audio file support with NEON LMS decode and lazy
+ cluster lookahead
+
+---
+ src/deluge/gui/waveform/waveform_renderer.cpp |  43 ++
+ src/deluge/model/sample/qoa_decoder.cpp       | 534 ++++++++++++++++++
+ src/deluge/model/sample/qoa_decoder.h         | 131 +++++
+ src/deluge/model/sample/sample.cpp            | 196 ++++++-
+ src/deluge/model/sample/sample.h              |   7 +
+ src/deluge/model/sample/sample_holder.cpp     |   2 +-
+ .../model/sample/sample_holder_for_voice.cpp  |   4 +-
+ .../model/sample/sample_low_level_reader.cpp  | 477 +++++++++++++++-
+ .../model/sample/sample_low_level_reader.h    |  17 +
+ .../model/sample/sample_playback_guide.cpp    |   2 +-
+ src/deluge/storage/audio/audio_file.cpp       |  35 ++
+ src/deluge/storage/audio/audio_file.h         |   1 +
+ .../storage/audio/audio_file_manager.cpp      |  19 +-
+ src/deluge/util/functions.cpp                 |   2 +-
+ 14 files changed, 1461 insertions(+), 9 deletions(-)
+ create mode 100644 src/deluge/model/sample/qoa_decoder.cpp
+ create mode 100644 src/deluge/model/sample/qoa_decoder.h
+
+diff --git a/src/deluge/gui/waveform/waveform_renderer.cpp b/src/deluge/gui/waveform/waveform_renderer.cpp
+index 10a7a48..3a8d274 100644
+--- a/src/deluge/gui/waveform/waveform_renderer.cpp
++++ b/src/deluge/gui/waveform/waveform_renderer.cpp
+@@ -21,6 +21,7 @@
+ #include "gui/waveform/waveform_peak_math.h"
+ #include "gui/waveform/waveform_render_data.h"
+ #include "io/debug/log.h"
++#include "model/sample/qoa_decoder.h"
+ #include "model/sample/sample.h"
+ #include "model/sample/sample_recorder.h"
+ #include "model/voice/voice_sample.h"
+@@ -372,6 +373,48 @@ bool WaveformRenderer::findPeaksPerCol(Sample* sample, int64_t xScrollSamples, u
+ 			continue;
+ 		}
+ 
++		if (sample->isQoa) {
++			int32_t sStart = std::max<int32_t>(0, colStartSample);
++			int32_t sEnd = std::min<int32_t>(static_cast<int32_t>(sample->lengthInSamples), colEndSample);
++			if (sStart >= sEnd) {
++				data->colStatus[col] = ColumnStatus::BEYOND_WAVEFORM;
++				continue;
++			}
++			int32_t cIdx = sample->qoaSampleToClusterIndex(static_cast<uint64_t>(sStart));
++			SampleCluster* sc = sample->clusters.getElement(cIdx);
++			Cluster* cluster = sc->getCluster(sample, cIdx, load_instruction);
++			if (!cluster) {
++				retry_later(col);
++				continue;
++			}
++			if (!cluster->loaded) {
++				holdUntilLoaded(sample, cluster);
++				retry_later(col);
++				continue;
++			}
++			int16_t qoaBuf[128 * 2];
++			uint32_t count = std::min<uint32_t>(128, static_cast<uint32_t>(sEnd - sStart));
++			uint32_t decoded = deluge::model::sample::qoaDecodeSampleRange(sample, static_cast<uint32_t>(sStart), count, qoaBuf, false);
++			audioFileManager.removeReasonFromCluster(*cluster, "Q010");
++			if (decoded == 0) {
++				retry_later(col);
++				continue;
++			}
++			int32_t minThisCol = 2147483647;
++			int32_t maxThisCol = -2147483648;
++			for (uint32_t i = 0; i < decoded * sample->numChannels; i++) {
++				int32_t val = static_cast<int32_t>(qoaBuf[i]) << 16;
++				if (val < minThisCol) minThisCol = val;
++				if (val > maxThisCol) maxThisCol = val;
++			}
++			if (minThisCol < sample->minValueFound) sample->minValueFound = minThisCol;
++			if (maxThisCol > sample->maxValueFound) sample->maxValueFound = maxThisCol;
++			data->maxPerCol[col] = maxThisCol;
++			data->minPerCol[col] = minThisCol;
++			data->colStatus[col] = ColumnStatus::INVESTIGATED;
++			continue;
++		}
++
+ 		// 64-bit so samples past 2 GB (colStartSample * frameSize) don't overflow.
+ 		int64_t colStartByte = static_cast<int64_t>(colStartSample) * sample->numChannels * sample->byteDepth
+ 		                       + sample->audioDataStartPosBytes;
+diff --git a/src/deluge/model/sample/qoa_decoder.cpp b/src/deluge/model/sample/qoa_decoder.cpp
+new file mode 100644
+index 0000000..1f83e89
+--- /dev/null
++++ b/src/deluge/model/sample/qoa_decoder.cpp
+@@ -0,0 +1,534 @@
++/*
++ * Copyright © 2024 Synthstrom Audible Limited
++ *
++ * This file is part of The Synthstrom Audible Deluge Firmware.
++ *
++ * The Synthstrom Audible Deluge Firmware is free software: you can redistribute it and/or modify it under the
++ * terms of the GNU General Public License as published by the Free Software Foundation,
++ * either version 3 of the License, or (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
++ * without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
++ * See the GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License along with this program.
++ * If not, see <https://www.gnu.org/licenses/>.
++ */
++
++#include "model/sample/qoa_decoder.h"
++#include "arm_neon_shim.h"
++#include "model/sample/sample.h"
++#include "storage/audio/audio_file_manager.h"
++#include "storage/cluster/cluster.h"
++#include "util/fixedpoint.h"
++#include <algorithm>
++#include <cstring>
++
++namespace deluge::model::sample {
++
++namespace {
++
++alignas(16) constexpr int16_t kQoaDequantTab[16][8] = {
++    {1, -1, 3, -3, 5, -5, 7, -7},
++    {5, -5, 18, -18, 32, -32, 49, -49},
++    {16, -16, 53, -53, 95, -95, 147, -147},
++    {34, -34, 113, -113, 203, -203, 315, -315},
++    {63, -63, 210, -210, 378, -378, 588, -588},
++    {104, -104, 345, -345, 621, -621, 966, -966},
++    {158, -158, 528, -528, 950, -950, 1477, -1477},
++    {228, -228, 760, -760, 1368, -1368, 2128, -2128},
++    {316, -316, 1053, -1053, 1895, -1895, 2947, -2947},
++    {422, -422, 1405, -1405, 2529, -2529, 3934, -3934},
++    {548, -548, 1828, -1828, 3290, -3290, 5117, -5117},
++    {696, -696, 2320, -2320, 4176, -4176, 6496, -6496},
++    {868, -868, 2893, -2893, 5207, -5207, 8099, -8099},
++    {1064, -1064, 3548, -3548, 6386, -6386, 9933, -9933},
++    {1286, -1286, 4288, -4288, 7718, -7718, 12005, -12005},
++    {1536, -1536, 5120, -5120, 9216, -9216, 14336, -14336},
++};
++
++inline uint64_t readBe64(const uint8_t* p) {
++	uint64_t v;
++	std::memcpy(&v, p, sizeof(v));
++	return __builtin_bswap64(v);
++}
++
++inline uint32_t readBe32(const uint8_t* p) {
++	uint32_t v;
++	std::memcpy(&v, p, sizeof(v));
++	return __builtin_bswap32(v);
++}
++
++inline uint16_t readBe16(const uint8_t* p) {
++	return static_cast<uint16_t>((static_cast<uint16_t>(p[0]) << 8) | static_cast<uint16_t>(p[1]));
++}
++
++/// Finds a loaded cluster by index, preferring the reader's pinned `clusters[0..1]`.
++/// Advances `clusters[0]` -> `clusters[1]` when reading into `clusters[1]`.
++/// Also proactively enqueues the next cluster when crossing the 50% mark of `clusters[0]`.
++Cluster* acquireClusterForRead(Sample* sample, uint32_t clusterIdx, uint32_t offsetInCluster, int8_t playDirection,
++                               Cluster* clusters[2], int32_t finalClusterIndex, int32_t priorityRating) {
++	if (clusterIdx >= static_cast<uint32_t>(sample->clusters.getNumElements())) {
++		return nullptr;
++	}
++
++	Cluster* target = nullptr;
++
++	if (clusters[0] && clusters[0]->clusterIndex == clusterIdx) {
++		if (!clusters[0]->loaded) {
++			return nullptr;
++		}
++		target = clusters[0];
++	}
++	else if (clusters[1] && clusters[1]->clusterIndex == clusterIdx) {
++		if (!clusters[1]->loaded) {
++			return nullptr;
++		}
++		// Advance clusters[0] -> clusters[1]
++		if (clusters[0]) {
++			audioFileManager.removeReasonFromCluster(*clusters[0], "Q001");
++		}
++		clusters[0] = clusters[1];
++		clusters[1] = nullptr;
++		target = clusters[0];
++	}
++	else {
++		Cluster* c = sample->clusters.getElement(clusterIdx)->cluster;
++		if (c && c->loaded) {
++			target = c;
++		}
++		else {
++			return nullptr;
++		}
++	}
++
++	// Lazy lookahead: only enqueue clusters[1] once we enter the second half of clusters[0]
++	// (each 32KB QOA cluster holds ~0.92s stereo / ~1.84s mono, so 16KB lookahead = ~0.46s stereo!).
++	if (clusters[0] && clusters[0]->clusterIndex == clusterIdx && clusters[1] == nullptr) {
++		if (playDirection == 1 && offsetInCluster >= (Cluster::size >> 1)) {
++			int32_t nextIdx = static_cast<int32_t>(clusterIdx) + 1;
++			if (nextIdx <= finalClusterIndex && nextIdx < sample->clusters.getNumElements()) {
++				clusters[1] = sample->clusters.getElement(nextIdx)->getCluster(sample, nextIdx, CLUSTER_ENQUEUE,
++				                                                               priorityRating);
++			}
++		}
++		else if (playDirection == -1 && offsetInCluster <= (Cluster::size >> 1)) {
++			int32_t nextIdx = static_cast<int32_t>(clusterIdx) - 1;
++			if (nextIdx >= finalClusterIndex && nextIdx >= 0) {
++				clusters[1] = sample->clusters.getElement(nextIdx)->getCluster(sample, nextIdx, CLUSTER_ENQUEUE,
++				                                                               priorityRating);
++			}
++		}
++	}
++
++	return target;
++}
++
++bool readQoaBytes(Sample* sample, uint32_t fileOffset, uint8_t* dst, uint32_t len, int8_t playDirection,
++                  Cluster* clusters[2], int32_t finalClusterIndex, int32_t priorityRating) {
++	if (fileOffset + len > sample->qoaFileSizeBytes) {
++		return false;
++	}
++
++	uint32_t clusterIdx = fileOffset >> Cluster::size_magnitude;
++	uint32_t offsetInCluster = fileOffset & (Cluster::size - 1);
++
++	Cluster* c = acquireClusterForRead(sample, clusterIdx, offsetInCluster, playDirection, clusters, finalClusterIndex,
++	                                   priorityRating);
++	if (!c) {
++		return false;
++	}
++
++	if (offsetInCluster + len <= Cluster::size) {
++		std::memcpy(dst, c->data + offsetInCluster, len);
++		return true;
++	}
++
++	uint32_t firstPart = Cluster::size - offsetInCluster;
++	std::memcpy(dst, c->data + offsetInCluster, firstPart);
++
++	// Ensure next cluster is loaded for the remainder
++	Cluster* nextC =
++	    acquireClusterForRead(sample, clusterIdx + 1, 0, playDirection, clusters, finalClusterIndex, priorityRating);
++	if (!nextC) {
++		return false;
++	}
++
++	std::memcpy(dst + firstPart, nextC->data, len - firstPart);
++	return true;
++}
++
++bool readQoaBytesDirect(Sample* sample, uint32_t fileOffset, uint8_t* dst, uint32_t len, bool loadImmediately) {
++	if (fileOffset + len > sample->qoaFileSizeBytes) {
++		return false;
++	}
++
++	uint32_t clusterIdx = fileOffset >> Cluster::size_magnitude;
++	uint32_t offsetInCluster = fileOffset & (Cluster::size - 1);
++
++	auto getLoaded = [&](uint32_t idx) -> Cluster* {
++		if (idx >= static_cast<uint32_t>(sample->clusters.getNumElements())) {
++			return nullptr;
++		}
++		if (loadImmediately) {
++			return sample->clusters.getElement(idx)->getCluster(sample, idx, CLUSTER_LOAD_IMMEDIATELY);
++		}
++		Cluster* c = sample->clusters.getElement(idx)->cluster;
++		return (c && c->loaded) ? c : nullptr;
++	};
++
++	Cluster* c = getLoaded(clusterIdx);
++	if (!c) {
++		return false;
++	}
++
++	if (offsetInCluster + len <= Cluster::size) {
++		std::memcpy(dst, c->data + offsetInCluster, len);
++		if (loadImmediately) {
++			audioFileManager.removeReasonFromCluster(*c, "Q002");
++		}
++		return true;
++	}
++
++	uint32_t firstPart = Cluster::size - offsetInCluster;
++	std::memcpy(dst, c->data + offsetInCluster, firstPart);
++	if (loadImmediately) {
++		audioFileManager.removeReasonFromCluster(*c, "Q003");
++	}
++
++	Cluster* nextC = getLoaded(clusterIdx + 1);
++	if (!nextC) {
++		return false;
++	}
++	std::memcpy(dst + firstPart, nextC->data, len - firstPart);
++	if (loadImmediately) {
++		audioFileManager.removeReasonFromCluster(*nextC, "Q004");
++	}
++	return true;
++}
++
++} // namespace
++
++bool parseQoaHeader(const uint8_t* bytes, uint32_t size, QoaHeaderInfo& outInfo) {
++	if (size < kQoaMinFilesize) {
++		return false;
++	}
++	uint32_t magic = readBe32(bytes);
++	if (magic != kQoaMagic) {
++		return false;
++	}
++
++	uint32_t totalSamples = readBe32(bytes + 4);
++	if (totalSamples == 0) {
++		return false; // Streaming QOA (0 samples) is not supported
++	}
++
++	uint64_t frameHeader = readBe64(bytes + 8);
++	uint8_t channels = static_cast<uint8_t>((frameHeader >> 56) & 0xffU);
++	uint32_t sampleRate = static_cast<uint32_t>((frameHeader >> 32) & 0xffffffU);
++
++	if (channels == 0 || channels > kQoaMaxChannels || sampleRate == 0) {
++		return false;
++	}
++
++	outInfo.totalSamples = totalSamples;
++	outInfo.sampleRate = sampleRate;
++	outInfo.numChannels = channels;
++	return true;
++}
++
++void qoaDecodeSliceChannel(uint64_t slice, int32_t history[kQoaLmsLen], int32_t weights[kQoaLmsLen],
++                           int16_t* __restrict__ outSamples, uint32_t numSamples, int32_t outStride) {
++	const uint32_t sf = static_cast<uint32_t>((slice >> 60) & 0xfU);
++	slice <<= 4;
++	const int16_t* __restrict__ dequantRow = kQoaDequantTab[sf];
++
++#if defined(__ARM_NEON)
++	int32x4_t vHist = vld1q_s32(history);
++	int32x4_t vWeights = vld1q_s32(weights);
++	const int32x4_t vZero = vdupq_n_s32(0);
++
++	for (uint32_t i = 0; i < numSamples; i++) {
++		int32x4_t prod = vmulq_s32(vWeights, vHist);
++		int32x2_t sum2 = vpadd_s32(vget_low_s32(prod), vget_high_s32(prod));
++		int32_t predicted = vget_lane_s32(vpadd_s32(sum2, sum2), 0) >> 13;
++
++		uint32_t quantized = static_cast<uint32_t>((slice >> 61) & 0x7U);
++		slice <<= 3;
++		int32_t dequantized = dequantRow[quantized];
++		int32_t reconstructed = signed_saturate<16>(predicted + dequantized);
++
++		outSamples[i * outStride] = static_cast<int16_t>(reconstructed);
++
++		int32_t delta = dequantized >> 4;
++		uint32x4_t negMask = vcltq_s32(vHist, vZero);
++		int32x4_t adj = vbslq_s32(negMask, vdupq_n_s32(-delta), vdupq_n_s32(delta));
++		vWeights = vaddq_s32(vWeights, adj);
++		vHist = vextq_s32(vHist, vdupq_n_s32(reconstructed), 1);
++	}
++
++	vst1q_s32(history, vHist);
++	vst1q_s32(weights, vWeights);
++#else
++	int32_t h0 = history[0], h1 = history[1], h2 = history[2], h3 = history[3];
++	int32_t w0 = weights[0], w1 = weights[1], w2 = weights[2], w3 = weights[3];
++
++	for (uint32_t i = 0; i < numSamples; i++) {
++		int32_t predicted = (w0 * h0 + w1 * h1 + w2 * h2 + w3 * h3) >> 13;
++		uint32_t quantized = static_cast<uint32_t>((slice >> 61) & 0x7U);
++		slice <<= 3;
++		int32_t dequantized = dequantRow[quantized];
++		int32_t reconstructed = signed_saturate<16>(predicted + dequantized);
++
++		outSamples[i * outStride] = static_cast<int16_t>(reconstructed);
++
++		int32_t delta = dequantized >> 4;
++		w0 += (h0 < 0) ? -delta : delta;
++		w1 += (h1 < 0) ? -delta : delta;
++		w2 += (h2 < 0) ? -delta : delta;
++		w3 += (h3 < 0) ? -delta : delta;
++
++		h0 = h1;
++		h1 = h2;
++		h2 = h3;
++		h3 = reconstructed;
++	}
++
++	history[0] = h0;
++	history[1] = h1;
++	history[2] = h2;
++	history[3] = h3;
++	weights[0] = w0;
++	weights[1] = w1;
++	weights[2] = w2;
++	weights[3] = w3;
++#endif
++}
++
++bool QoaStreamState::ensureSliceForSample(Sample* sample, uint32_t targetSample, int8_t playDirection,
++                                          Cluster* clusters[2], int32_t finalClusterIndex, int32_t priorityRating) {
++	if (targetSample >= sample->lengthInSamples) {
++		return false;
++	}
++
++	const uint8_t numChannels = sample->numChannels;
++	const uint32_t frameSize = sample->qoaFrameSizeBytes;
++	const uint32_t frameIdx = targetSample / kQoaFrameLen;
++	const uint32_t sampleInFrame = targetSample % kQoaFrameLen;
++	const uint32_t targetSliceIdx = sampleInFrame / kQoaSliceLen;
++	const uint32_t frameOffset = kQoaFileHeaderSize + frameIdx * frameSize;
++	const uint32_t lmsBytesPerFrame = kQoaLmsLen * 4U * numChannels;
++	const uint32_t slicesOffset = frameOffset + kQoaFrameHeaderSize + lmsBytesPerFrame;
++
++	// Fast path: sequential forward to the immediately following slice in the same frame!
++	if (lmsValid && targetSample == sliceStartSample + sliceLen && targetSliceIdx > 0
++	    && frameIdx == (sliceStartSample / kQoaFrameLen)) {
++		uint8_t sliceBuf[8 * kQoaMaxChannels];
++		const uint32_t sliceFileOffset = slicesOffset + targetSliceIdx * 8U * numChannels;
++		if (!readQoaBytes(sample, sliceFileOffset, sliceBuf, 8U * numChannels, playDirection, clusters,
++		                  finalClusterIndex, priorityRating)) {
++			return false;
++		}
++
++		uint32_t remaining = static_cast<uint32_t>(sample->lengthInSamples) - (frameIdx * kQoaFrameLen + targetSliceIdx * kQoaSliceLen);
++		uint32_t count = std::min(kQoaSliceLen, remaining);
++
++		for (uint8_t c = 0; c < numChannels; c++) {
++			uint64_t slice = readBe64(sliceBuf + c * 8U);
++			qoaDecodeSliceChannel(slice, history[c], weights[c], slicePcm + c, count, numChannels);
++		}
++
++		sliceStartSample = frameIdx * kQoaFrameLen + targetSliceIdx * kQoaSliceLen;
++		sliceLen = static_cast<uint8_t>(count);
++		return true;
++	}
++
++	// If reversing within a frame and we already built checkpoints for this frame, jump to nearest checkpoint!
++	uint32_t startSliceIdx = 0;
++	if (playDirection == -1 && revFrameIndex == static_cast<int32_t>(frameIdx) && revCheckpointsValid) {
++		uint32_t ckptIdx = targetSliceIdx / kQoaCheckpointInterval;
++		startSliceIdx = ckptIdx * kQoaCheckpointInterval;
++		for (uint8_t c = 0; c < numChannels; c++) {
++			for (uint32_t i = 0; i < kQoaLmsLen; i++) {
++				history[c][i] = revCheckpoints[ckptIdx].history[c][i];
++				weights[c][i] = revCheckpoints[ckptIdx].weights[c][i];
++			}
++		}
++	}
++	else {
++		// Load frame header + initial LMS state
++		uint8_t headerAndLms[kQoaFrameHeaderSize + kQoaLmsLen * 4U * kQoaMaxChannels];
++		if (!readQoaBytes(sample, frameOffset, headerAndLms, kQoaFrameHeaderSize + lmsBytesPerFrame, playDirection,
++		                  clusters, finalClusterIndex, priorityRating)) {
++			return false;
++		}
++
++		for (uint8_t c = 0; c < numChannels; c++) {
++			const uint8_t* lmsPtr = headerAndLms + kQoaFrameHeaderSize + c * 16U;
++			for (uint32_t i = 0; i < kQoaLmsLen; i++) {
++				history[c][i] = static_cast<int16_t>(readBe16(lmsPtr + i * 2U));
++				weights[c][i] = static_cast<int16_t>(readBe16(lmsPtr + 8U + i * 2U));
++			}
++		}
++
++		// If reversing, populate checkpoints for the whole frame up to the last needed slice (or all 8 checkpoints)
++		if (playDirection == -1) {
++			revFrameIndex = static_cast<int32_t>(frameIdx);
++			revCheckpointsValid = 1;
++		}
++		else {
++			revFrameIndex = -1;
++			revCheckpointsValid = 0;
++		}
++	}
++
++	// Decode slices from startSliceIdx through targetSliceIdx (and if building reverse checkpoints, save them)
++	uint32_t decodeEndSlice = targetSliceIdx;
++	if (playDirection == -1 && revFrameIndex == static_cast<int32_t>(frameIdx) && startSliceIdx == 0
++	    && targetSliceIdx >= kQoaCheckpointInterval) {
++		// Save checkpoint 0 and all intermediate checkpoints up to targetSliceIdx
++		for (uint32_t sIdx = 0; sIdx <= decodeEndSlice; sIdx++) {
++			if ((sIdx % kQoaCheckpointInterval) == 0) {
++				uint32_t ckptIdx = sIdx / kQoaCheckpointInterval;
++				for (uint8_t c = 0; c < numChannels; c++) {
++					for (uint32_t i = 0; i < kQoaLmsLen; i++) {
++						revCheckpoints[ckptIdx].history[c][i] = static_cast<int16_t>(history[c][i]);
++						revCheckpoints[ckptIdx].weights[c][i] = static_cast<int16_t>(weights[c][i]);
++					}
++				}
++			}
++
++			uint8_t sliceBuf[8 * kQoaMaxChannels];
++			const uint32_t sliceFileOffset = slicesOffset + sIdx * 8U * numChannels;
++			if (!readQoaBytes(sample, sliceFileOffset, sliceBuf, 8U * numChannels, playDirection, clusters,
++			                  finalClusterIndex, priorityRating)) {
++				lmsValid = false;
++				return false;
++			}
++
++			uint32_t remaining =
++			    static_cast<uint32_t>(sample->lengthInSamples) - (frameIdx * kQoaFrameLen + sIdx * kQoaSliceLen);
++			uint32_t count = std::min(kQoaSliceLen, remaining);
++
++			for (uint8_t c = 0; c < numChannels; c++) {
++				uint64_t slice = readBe64(sliceBuf + c * 8U);
++				qoaDecodeSliceChannel(slice, history[c], weights[c], slicePcm + c, count, numChannels);
++			}
++
++			if (sIdx == targetSliceIdx) {
++				sliceStartSample = frameIdx * kQoaFrameLen + sIdx * kQoaSliceLen;
++				sliceLen = static_cast<uint8_t>(count);
++			}
++		}
++		lmsValid = true;
++		return true;
++	}
++
++	for (uint32_t sIdx = startSliceIdx; sIdx <= decodeEndSlice; sIdx++) {
++		uint8_t sliceBuf[8 * kQoaMaxChannels];
++		const uint32_t sliceFileOffset = slicesOffset + sIdx * 8U * numChannels;
++		if (!readQoaBytes(sample, sliceFileOffset, sliceBuf, 8U * numChannels, playDirection, clusters,
++		                  finalClusterIndex, priorityRating)) {
++			lmsValid = false;
++			return false;
++		}
++
++		uint32_t remaining =
++		    static_cast<uint32_t>(sample->lengthInSamples) - (frameIdx * kQoaFrameLen + sIdx * kQoaSliceLen);
++		uint32_t count = std::min(kQoaSliceLen, remaining);
++
++		for (uint8_t c = 0; c < numChannels; c++) {
++			uint64_t slice = readBe64(sliceBuf + c * 8U);
++			qoaDecodeSliceChannel(slice, history[c], weights[c], slicePcm + c, count, numChannels);
++		}
++
++		if (sIdx == targetSliceIdx) {
++			sliceStartSample = frameIdx * kQoaFrameLen + sIdx * kQoaSliceLen;
++			sliceLen = static_cast<uint8_t>(count);
++		}
++	}
++
++	lmsValid = true;
++	return true;
++}
++
++uint32_t qoaDecodeSampleRange(Sample* sample, uint32_t startSample, uint32_t numSamples, int16_t* outInterleaved,
++                              bool loadClustersImmediately) {
++	if (!sample->isQoa || startSample >= sample->lengthInSamples || numSamples == 0) {
++		return 0;
++	}
++
++	const uint8_t numChannels = sample->numChannels;
++	const uint32_t frameSize = sample->qoaFrameSizeBytes;
++	const uint32_t lmsBytesPerFrame = kQoaLmsLen * 4U * numChannels;
++
++	uint32_t endSample = std::min<uint32_t>(static_cast<uint32_t>(sample->lengthInSamples), startSample + numSamples);
++	uint32_t decodedCount = 0;
++	uint32_t curSample = startSample;
++
++	int32_t history[kQoaMaxChannels][kQoaLmsLen]{};
++	int32_t weights[kQoaMaxChannels][kQoaLmsLen]{};
++	int16_t tempSlice[kQoaSliceLen * kQoaMaxChannels];
++
++	uint32_t curFrameIdx = 0xFFFFFFFFU;
++	uint32_t nextSliceToDecode = 0;
++
++	while (curSample < endSample) {
++		uint32_t frameIdx = curSample / kQoaFrameLen;
++		uint32_t sampleInFrame = curSample % kQoaFrameLen;
++		uint32_t sliceIdx = sampleInFrame / kQoaSliceLen;
++		uint32_t offsetInSlice = sampleInFrame % kQoaSliceLen;
++		uint32_t frameOffset = kQoaFileHeaderSize + frameIdx * frameSize;
++		uint32_t slicesOffset = frameOffset + kQoaFrameHeaderSize + lmsBytesPerFrame;
++
++		if (frameIdx != curFrameIdx) {
++			uint8_t headerAndLms[kQoaFrameHeaderSize + kQoaLmsLen * 4U * kQoaMaxChannels];
++			if (!readQoaBytesDirect(sample, frameOffset, headerAndLms, kQoaFrameHeaderSize + lmsBytesPerFrame,
++			                        loadClustersImmediately)) {
++				break;
++			}
++			for (uint8_t c = 0; c < numChannels; c++) {
++				const uint8_t* lmsPtr = headerAndLms + kQoaFrameHeaderSize + c * 16U;
++				for (uint32_t i = 0; i < kQoaLmsLen; i++) {
++					history[c][i] = static_cast<int16_t>(readBe16(lmsPtr + i * 2U));
++					weights[c][i] = static_cast<int16_t>(readBe16(lmsPtr + 8U + i * 2U));
++				}
++			}
++			curFrameIdx = frameIdx;
++			nextSliceToDecode = 0;
++		}
++
++		// Advance from nextSliceToDecode up to sliceIdx
++		while (nextSliceToDecode <= sliceIdx) {
++			uint8_t sliceBuf[8 * kQoaMaxChannels];
++			uint32_t sliceFileOffset = slicesOffset + nextSliceToDecode * 8U * numChannels;
++			if (!readQoaBytesDirect(sample, sliceFileOffset, sliceBuf, 8U * numChannels, loadClustersImmediately)) {
++				return decodedCount;
++			}
++
++			uint32_t sliceFirstSample = frameIdx * kQoaFrameLen + nextSliceToDecode * kQoaSliceLen;
++			uint32_t remaining = static_cast<uint32_t>(sample->lengthInSamples) - sliceFirstSample;
++			uint32_t count = std::min(kQoaSliceLen, remaining);
++
++			for (uint8_t c = 0; c < numChannels; c++) {
++				uint64_t slice = readBe64(sliceBuf + c * 8U);
++				qoaDecodeSliceChannel(slice, history[c], weights[c], tempSlice + c, count, numChannels);
++			}
++
++			if (nextSliceToDecode == sliceIdx) {
++				uint32_t availInSlice = count - offsetInSlice;
++				uint32_t toCopy = std::min(availInSlice, endSample - curSample);
++				std::memcpy(outInterleaved + decodedCount * numChannels, tempSlice + offsetInSlice * numChannels,
++				            toCopy * numChannels * sizeof(int16_t));
++				decodedCount += toCopy;
++				curSample += toCopy;
++			}
++
++			nextSliceToDecode++;
++		}
++	}
++
++	return decodedCount;
++}
++
++} // namespace deluge::model::sample
+diff --git a/src/deluge/model/sample/qoa_decoder.h b/src/deluge/model/sample/qoa_decoder.h
+new file mode 100644
+index 0000000..facfceb
+--- /dev/null
++++ b/src/deluge/model/sample/qoa_decoder.h
+@@ -0,0 +1,131 @@
++/*
++ * Copyright © 2024 Synthstrom Audible Limited
++ *
++ * This file is part of The Synthstrom Audible Deluge Firmware.
++ *
++ * The Synthstrom Audible Deluge Firmware is free software: you can redistribute it and/or modify it under the
++ * terms of the GNU General Public License as published by the Free Software Foundation,
++ * either version 3 of the License, or (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
++ * without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
++ * See the GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License along with this program.
++ * If not, see <https://www.gnu.org/licenses/>.
++ */
++
++#pragma once
++
++#include <cstdint>
++
++class Cluster;
++class Sample;
++
++namespace deluge::model::sample {
++
++constexpr uint32_t kQoaMagic = 0x716f6166U; // "qoaf"
++constexpr uint32_t kQoaMinFilesize = 16;
++constexpr uint32_t kQoaMaxChannels = 2;
++constexpr uint32_t kQoaSliceLen = 20;
++constexpr uint32_t kQoaSlicesPerFrame = 256;
++constexpr uint32_t kQoaFrameLen = kQoaSlicesPerFrame * kQoaSliceLen; // 5120 samples per channel
++constexpr uint32_t kQoaLmsLen = 4;
++constexpr uint32_t kQoaFileHeaderSize = 8;
++constexpr uint32_t kQoaFrameHeaderSize = 8;
++constexpr uint32_t kQoaCheckpointInterval = 32; // Every 32 slices (8 checkpoints per 256-slice frame)
++constexpr uint32_t kQoaNumCheckpoints = kQoaSlicesPerFrame / kQoaCheckpointInterval;
++
++constexpr uint32_t qoaFrameSizeBytes(uint8_t numChannels) {
++	return kQoaFrameHeaderSize + (kQoaLmsLen * 4U * numChannels) + (kQoaSlicesPerFrame * 8U * numChannels);
++}
++
++struct QoaHeaderInfo {
++	uint32_t totalSamples;
++	uint32_t sampleRate;
++	uint8_t numChannels;
++};
++
++/// Parses the 16-byte QOA file header + first frame header.
++/// Returns true if valid and supported (1 or 2 channels, non-zero samples and sampleRate).
++bool parseQoaHeader(const uint8_t* bytes, uint32_t size, QoaHeaderInfo& outInfo);
++
++/// Decodes a single 64-bit QOA slice (up to 20 samples) for one channel using NEON on ARM.
++void qoaDecodeSliceChannel(uint64_t slice, int32_t history[kQoaLmsLen], int32_t weights[kQoaLmsLen],
++                           int16_t* __restrict__ outSamples, uint32_t numSamples, int32_t outStride);
++
++struct QoaLmsCheckpoint {
++	int16_t history[kQoaMaxChannels][kQoaLmsLen];
++	int16_t weights[kQoaMaxChannels][kQoaLmsLen];
++};
++
++/// Compact per-reader QOA streaming decoder state (~440 bytes).
++/// Decodes one 20-sample slice at a time on demand, using ARM NEON for LMS prediction/update.
++/// For reverse playback, caches 8 LMS checkpoints per frame to avoid O(N^2) frame re-decodes.
++struct QoaStreamState {
++	uint32_t currentSamplePos{0};
++	uint32_t sliceStartSample{0};
++	uint8_t sliceLen{0};
++	bool lmsValid{false};
++
++	int32_t revFrameIndex{-1};
++	uint8_t revCheckpointsValid{0};
++
++	int32_t history[kQoaMaxChannels][kQoaLmsLen]{};
++	int32_t weights[kQoaMaxChannels][kQoaLmsLen]{};
++
++	/// Decoded 16-bit interleaved PCM for the current slice (max 20 samples x 2 channels = 80 bytes).
++	int16_t slicePcm[kQoaSliceLen * kQoaMaxChannels]{};
++
++	/// Checkpoints at slices 0, 32, 64, ..., 224 for fast reverse seeking within a frame.
++	QoaLmsCheckpoint revCheckpoints[kQoaNumCheckpoints]{};
++
++	void reset() {
++		currentSamplePos = 0;
++		sliceStartSample = 0;
++		sliceLen = 0;
++		lmsValid = false;
++		revFrameIndex = -1;
++		revCheckpointsValid = 0;
++	}
++
++	/// Ensures `slicePcm` contains `targetSample`. Returns false if a required SD cluster is not loaded.
++	bool ensureSliceForSample(Sample* sample, uint32_t targetSample, int8_t playDirection, Cluster* clusters[2],
++	                          int32_t finalClusterIndex, int32_t priorityRating);
++
++	/// Reads a single decoded sample at `targetSample` into `outL` (and `outR` if stereo).
++	/// Returns false if a required SD cluster is not loaded.
++	bool getSample(Sample* sample, uint8_t numChannels, uint32_t targetSample, int8_t playDirection,
++	               Cluster* clusters[2], int32_t finalClusterIndex, int32_t priorityRating, int16_t& outL,
++	               int16_t& outR) {
++		if (targetSample < sliceStartSample || targetSample >= sliceStartSample + sliceLen) {
++			if (!ensureSliceForSample(sample, targetSample, playDirection, clusters, finalClusterIndex,
++			                          priorityRating)) {
++				return false;
++			}
++		}
++		uint32_t idx = (targetSample - sliceStartSample) * numChannels;
++		outL = slicePcm[idx];
++		outR = (numChannels == 2) ? slicePcm[idx + 1] : outL;
++		return true;
++	}
++
++	/// Fast inline read for currentSamplePos, advancing currentSamplePos by playDirection.
++	bool readNextSample(Sample* sample, uint8_t numChannels, int8_t playDirection, Cluster* clusters[2],
++	                    int32_t finalClusterIndex, int32_t priorityRating, int16_t& outL, int16_t& outR) {
++		uint32_t s = currentSamplePos;
++		if (!getSample(sample, numChannels, s, playDirection, clusters, finalClusterIndex, priorityRating, outL,
++		               outR)) {
++			return false;
++		}
++		currentSamplePos = static_cast<uint32_t>(static_cast<int32_t>(s) + playDirection);
++		return true;
++	}
++};
++
++/// Decodes a range of QOA samples from clusters on `sample` (for waveform/percCache/crossfade/pitch).
++/// Stops and returns the number of samples actually decoded if a cluster is not loaded.
++uint32_t qoaDecodeSampleRange(Sample* sample, uint32_t startSample, uint32_t numSamples, int16_t* outInterleaved,
++                              bool loadClustersImmediately = false);
++
++} // namespace deluge::model::sample
+diff --git a/src/deluge/model/sample/sample.cpp b/src/deluge/model/sample/sample.cpp
+index 4ad23cb..d3edbaf 100644
+--- a/src/deluge/model/sample/sample.cpp
++++ b/src/deluge/model/sample/sample.cpp
+@@ -22,6 +22,7 @@
+ #include "dsp/timestretch/time_stretcher.h"
+ #include "io/debug/log.h"
+ #include "memory/general_memory_allocator.h"
++#include "model/sample/qoa_decoder.h"
+ #include "model/sample/sample_cache.h"
+ #include "model/sample/sample_perc_cache_zone.h"
+ #include "processing/engines/audio_engine.h"
+@@ -517,6 +518,75 @@ doLoading:
+ 	if (numSamples <= 0) {
+ 		goto getOut; // This probably would have already been dealt with above - not quite sure
+ 	}
++	if (isQoa) {
++		int16_t qoaBuf[128 * 2];
++		do {
++			int32_t numSamplesThisChunk = std::min<int32_t>(numSamples, 128);
++			uint32_t chunkStartSample = reversed ? static_cast<uint32_t>(startPosSamples - numSamplesThisChunk + 1)
++			                                     : static_cast<uint32_t>(startPosSamples);
++			uint32_t decoded = deluge::model::sample::qoaDecodeSampleRange(this, chunkStartSample, numSamplesThisChunk, qoaBuf, false);
++			if (decoded < static_cast<uint32_t>(numSamplesThisChunk)) {
++				goto getOut;
++			}
++
++			uint8_t* percCacheNow;
++			if (percCacheDoneWithClusters) {
++				int32_t percClusterIndex = startPosSamples >> (Cluster::size_magnitude + kPercBufferReductionMagnitude);
++				if (percClusterIndex >= numPercCacheClusters) {
++					goto getOut;
++				}
++				if (!percCacheClusters[reversed][percClusterIndex]) {
++					percCacheClusters[reversed][percClusterIndex] = Cluster::create(
++					    reversed ? Cluster::Type::PERC_CACHE_REVERSED : Cluster::Type::PERC_CACHE_FORWARDS, false, this);
++					if (!percCacheClusters[reversed][percClusterIndex]) {
++						error = Error::INSUFFICIENT_RAM;
++						goto getOut;
++					}
++					percCacheClusters[reversed][percClusterIndex]->sample = this;
++					percCacheClusters[reversed][percClusterIndex]->clusterIndex = percClusterIndex;
++				}
++				timeStretcher->rememberPercCacheCluster(percCacheClusters[reversed][percClusterIndex]);
++				percCacheNow = (uint8_t*)percCacheClusters[reversed][percClusterIndex]->data - (percClusterIndex * Cluster::size);
++				int32_t posWithinPercClusterBig = startPosSamples & ((Cluster::size << kPercBufferReductionMagnitude) - 1);
++				int32_t samplesLeftThisDestCluster = reversed ? (posWithinPercClusterBig + 1)
++				                                              : ((Cluster::size << kPercBufferReductionMagnitude) - posWithinPercClusterBig);
++				numSamplesThisChunk = std::min(numSamplesThisChunk, samplesLeftThisDestCluster);
++			}
++			else {
++				percCacheNow = percCacheMemory[reversed];
++			}
++
++			numSamples -= numSamplesThisChunk;
++			percCacheZone->endPos += numSamplesThisChunk * playDirection;
++
++			int32_t idx = reversed ? (numSamplesThisChunk - 1) : 0;
++			for (int32_t n = 0; n < numSamplesThisChunk; n++, idx += playDirection) {
++				int32_t thisSampleRead = (static_cast<int32_t>(qoaBuf[idx * numChannels]) << 14);
++				if (numChannels == 2) {
++					thisSampleRead += (static_cast<int32_t>(qoaBuf[idx * numChannels + 1]) << 14);
++				}
++				int32_t angle = thisSampleRead - percCacheZone->lastSampleRead;
++				percCacheZone->lastSampleRead = thisSampleRead;
++				if (angle < 0) angle = -angle;
++				for (auto& pole : percCacheZone->angleLPFMem) {
++					pole += (angle - pole) >> 9;
++					angle = pole;
++				}
++				startPosSamples += playDirection;
++				int32_t posWithinPercPixel = startPosSamples & (kPercBufferReductionSize - 1);
++				if (posWithinPercPixel == (kPercBufferReductionSize >> 1) - reversed) {
++					int32_t difference = angle - percCacheZone->lastAngle;
++					if (difference < 0) difference = -difference;
++					int32_t percussiveness = ((uint64_t)difference * 262144 / std::max<int32_t>(1, angle)) >> 1;
++					percussiveness = getTanH<23>(percussiveness);
++					percCacheNow[startPosSamples >> kPercBufferReductionMagnitude] = percussiveness;
++				}
++				percCacheZone->lastAngle = angle;
++			}
++		} while (numSamples);
++		goto percCacheAfterLoop;
++	}
++
+ 	sourceBytePos = audioDataStartPosBytes + startPosSamples * bytesPerSample;
+ 
+ 	do {
+@@ -674,6 +744,7 @@ doLoading:
+ 
+ 	} while (numSamples);
+ 
++percCacheAfterLoop:
+ 	percCacheZone->samplesAtStartWhichShouldBeReplaced =
+ 	    std::max<int32_t>(2048, // 2048 is fairly arbitrary
+ 	                      (percCacheZone->endPos - percCacheZone->startPos) * playDirection);
+@@ -769,6 +840,32 @@ bool Sample::getAveragesForCrossfade(int32_t* totals, int32_t startBytePos, int3
+ 		return false;
+ 	}
+ 
++	if (isQoa) {
++		int16_t qoaBuf[256 * 2];
++		for (int32_t i = 0; i < TimeStretch::Crossfade::kNumMovingAverages; i++) {
++			int32_t numSamplesLeftThisAverage = lengthToAverageEach;
++			totals[i] = 0;
++			while (numSamplesLeftThisAverage > 0) {
++				int32_t chunk = std::min<int32_t>(numSamplesLeftThisAverage, 256);
++				int32_t sPos = (readByte - static_cast<int32_t>(audioDataStartPosBytes)) / bytesPerSample;
++				if (sPos < 0 || sPos >= static_cast<int32_t>(lengthInSamples)) return false;
++				uint32_t startS = (playDirection == -1) ? static_cast<uint32_t>(std::max<int32_t>(0, sPos - chunk + 1)) : static_cast<uint32_t>(sPos);
++				uint32_t actualChunk = (playDirection == -1) ? static_cast<uint32_t>(sPos - static_cast<int32_t>(startS) + 1) : static_cast<uint32_t>(chunk);
++				if (deluge::model::sample::qoaDecodeSampleRange(this, startS, actualChunk, qoaBuf, false) < actualChunk) {
++					return false;
++				}
++				int32_t idx = (playDirection == -1) ? static_cast<int32_t>(actualChunk - 1) : 0;
++				for (uint32_t n = 0; n < actualChunk; n++, idx += playDirection) {
++					totals[i] += qoaBuf[idx * numChannelsNow];
++					if (numChannelsNow == 2) totals[i] += qoaBuf[idx * numChannelsNow + 1];
++				}
++				readByte += static_cast<int32_t>(actualChunk) * bytesPerSample * playDirection;
++				numSamplesLeftThisAverage -= static_cast<int32_t>(actualChunk);
++			}
++		}
++		return true;
++	}
++
+ 	for (int32_t i = 0; i < TimeStretch::Crossfade::kNumMovingAverages; i++) {
+ 
+ 		int32_t numSamplesLeftThisAverage = lengthToAverageEach;
+@@ -1031,7 +1128,33 @@ int32_t Sample::getFirstClusterIndexWithAudioData() {
+ 	return audioDataStartPosBytes >> Cluster::size_magnitude;
+ }
+ 
++int32_t Sample::qoaSampleToClusterIndex(uint64_t sampleIndex) const {
++	uint64_t frameIdx = sampleIndex / deluge::model::sample::kQoaFrameLen;
++	uint64_t sliceIdx = (sampleIndex % deluge::model::sample::kQoaFrameLen) / deluge::model::sample::kQoaSliceLen;
++	uint64_t fileOffset = deluge::model::sample::kQoaFileHeaderSize + frameIdx * qoaFrameSizeBytes
++	                      + deluge::model::sample::kQoaFrameHeaderSize + 16ULL * numChannels + sliceIdx * 8ULL * numChannels;
++	if (fileOffset >= qoaFileSizeBytes && qoaFileSizeBytes > 0) {
++		fileOffset = qoaFileSizeBytes - 1;
++	}
++	return static_cast<int32_t>(fileOffset >> Cluster::size_magnitude);
++}
++
++int32_t Sample::qoaByteToClusterIndex(int64_t bytePos) const {
++	if (!isQoa) {
++		return static_cast<int32_t>(bytePos >> Cluster::size_magnitude);
++	}
++	int64_t relBytes = bytePos - static_cast<int64_t>(audioDataStartPosBytes);
++	if (relBytes <= 0) {
++		return 0;
++	}
++	uint64_t sampleIdx = static_cast<uint64_t>(relBytes) / (static_cast<uint64_t>(numChannels) * byteDepth);
++	return qoaSampleToClusterIndex(sampleIdx);
++}
++
+ int32_t Sample::getFirstClusterIndexWithNoAudioData() {
++	if (isQoa) {
++		return clusters.getNumElements();
++	}
+ 	uint32_t clusterIndex =
+ 	    ((audioDataStartPosBytes + audioDataLengthBytes - 1) >> Cluster::size_magnitude) + 1; // Rounds up
+ 	if (clusterIndex > clusters.getNumElements()) {
+@@ -1360,6 +1483,68 @@ startAgain:
+ 	D_PRINTLN("doublings:  %d", lengthDoublings);
+ #endif
+ 
++	if (isQoa) {
++		uint32_t curSample = (beginningOffsetForPitchDetection - audioDataStartPosBytes) / (numChannels * byteDepth);
++		int32_t biggestValueFound = 0;
++		int32_t writeIndex = 0;
++		int32_t count = 0;
++		int32_t lengthDoublingsNow = lengthDoublings + (numChannels == 2 ? 1 : 0);
++		int16_t qoaBuf[256 * 2];
++		uint32_t bufStart = 0, bufCount = 0;
++		while (writeIndex < kPitchDetectWindowSize && curSample < lengthInSamples) {
++			int32_t thisValue = 0;
++			int32_t samplesPerBin = (1 << lengthDoublings);
++			for (int32_t i = 0; i < samplesPerBin && curSample < lengthInSamples; i++) {
++				if (!(count & 255)) AudioEngine::routineWithClusterLoading();
++				count++;
++				if (curSample < bufStart || curSample >= bufStart + bufCount) {
++					bufStart = curSample;
++					bufCount = deluge::model::sample::qoaDecodeSampleRange(this, bufStart, 256, qoaBuf, true);
++					if (bufCount == 0) { delugeDealloc(fftInput); return 0; }
++				}
++				uint32_t localIdx = (curSample - bufStart) * numChannels;
++				int32_t sL = static_cast<int32_t>(qoaBuf[localIdx]) << 16;
++				thisValue += (sL >> lengthDoublingsNow);
++				if (numChannels == 2) {
++					int32_t sR = static_cast<int32_t>(qoaBuf[localIdx + 1]) << 16;
++					thisValue += (sR >> lengthDoublingsNow);
++				}
++				curSample++;
++				if (!beginningOffsetForPitchDetectionFound) {
++					int32_t absVal = sL < 0 ? -sL : sL;
++					if (absVal > biggestValueFound) biggestValueFound = absVal;
++					if (absVal >= startValueThreshold) {
++						beginningOffsetForPitchDetectionFound = true;
++						uint32_t targetS = curSample + (sampleRate >> 2);
++						uint32_t maxS = (lengthInSamples > (kPitchDetectWindowSize << lengthDoublings))
++						                    ? static_cast<uint32_t>(lengthInSamples - (kPitchDetectWindowSize << lengthDoublings))
++						                    : 0;
++						targetS = std::min(targetS, maxS);
++						curSample = std::max(curSample, targetS);
++						beginningOffsetForPitchDetection = audioDataStartPosBytes + curSample * numChannels * byteDepth;
++					}
++				}
++			}
++			if (beginningOffsetForPitchDetectionFound) {
++				int32_t hanningValue = interpolateTableSigned(writeIndex, kPitchDetectWindowSizeMagnitude, hanningWindow, 8);
++				fftInput[writeIndex] = multiply_32x32_rshift32_rounded(thisValue, hanningValue) >> 12;
++				writeIndex++;
++			}
++		}
++		if (!beginningOffsetForPitchDetectionFound) {
++			if (!doingSecondPassWithReducedThreshold && biggestValueFound >= (1 << (31 - 9))) {
++				doingSecondPassWithReducedThreshold = true;
++				startValueThreshold = biggestValueFound >> 4;
++				curSample = (beginningOffsetForPitchDetection - audioDataStartPosBytes) / (numChannels * byteDepth);
++				goto startAgain;
++			}
++			delugeDealloc(fftInput);
++			return 0;
++		}
++		while (writeIndex < kPitchDetectWindowSize) { fftInput[writeIndex++] = 0; }
++	}
++	else {
++
+ 	// Load the sample into memory
+ 	int32_t currentOffset = beginningOffsetForPitchDetection;
+ 	uint32_t currentClusterIndex = currentOffset >> Cluster::size_magnitude;
+@@ -1506,6 +1691,7 @@ doneReading:
+ 		fftInput[writeIndex] = 0;
+ 		writeIndex++;
+ 	}
++	}
+ 
+ 	AudioEngine::routineWithClusterLoading();
+ 
+@@ -1682,7 +1868,8 @@ doneReading:
+ 			D_PRINT(", ");
+ 		}
+ #endif
+-		goto getOut;
++		delugeDealloc(fftInput);
++		return 0;
+ 	}
+ 
+ 	float fundamentalPeriod = (float)kPitchDetectWindowSize / bestFundamentalIndex;
+@@ -1750,6 +1937,13 @@ int32_t Sample::getValueSpan() {
+ }
+ 
+ void Sample::finalizeAfterLoad(uint32_t fileSize) {
++	if (isQoa) {
++		qoaFileSizeBytes = fileSize;
++		uint32_t bytesPerSample = byteDepth * numChannels;
++		audioDataLengthBytes = lengthInSamples * bytesPerSample;
++		workOutBitMask();
++		return;
++	}
+ 
+ 	audioDataLengthBytes = std::min<uint64_t>(audioDataLengthBytes, fileSize - audioDataStartPosBytes);
+ 
+diff --git a/src/deluge/model/sample/sample.h b/src/deluge/model/sample/sample.h
+index 03cc57e..2808a0a 100644
+--- a/src/deluge/model/sample/sample.h
++++ b/src/deluge/model/sample/sample.h
+@@ -149,6 +149,13 @@ public:
+ 	int32_t beginningOffsetForPitchDetection;
+ 	bool beginningOffsetForPitchDetectionFound;
+ 
++	bool isQoa{false};
++	uint32_t qoaFrameSizeBytes{0};
++	uint32_t qoaFileSizeBytes{0};
++
++	[[nodiscard]] int32_t qoaSampleToClusterIndex(uint64_t sampleIndex) const;
++	[[nodiscard]] int32_t qoaByteToClusterIndex(int64_t bytePos) const;
++
+ 	uint32_t waveTableCycleSize{0}; // In case this later gets used for a WaveTable
+ 
+ 	SampleClusterArray clusters;
+diff --git a/src/deluge/model/sample/sample_holder.cpp b/src/deluge/model/sample/sample_holder.cpp
+index 5863515..1818933 100644
+--- a/src/deluge/model/sample/sample_holder.cpp
++++ b/src/deluge/model/sample/sample_holder.cpp
+@@ -190,7 +190,7 @@ void SampleHolder::claimClusterReasonsForMarker(Cluster** clusters, uint32_t sta
+                                                 int32_t clusterLoadInstruction, int32_t numClustersToClaim) {
+ 
+ 	numClustersToClaim = 2;
+-	int32_t clusterIndex = startPlaybackAtByte >> Cluster::size_magnitude;
++	int32_t clusterIndex = ((Sample*)audioFile)->qoaByteToClusterIndex(startPlaybackAtByte);
+ 
+ 	uint32_t posWithinCluster = startPlaybackAtByte & (Cluster::size - 1);
+ 
+diff --git a/src/deluge/model/sample/sample_holder_for_voice.cpp b/src/deluge/model/sample/sample_holder_for_voice.cpp
+index 4ff0f32..1e3f449 100644
+--- a/src/deluge/model/sample/sample_holder_for_voice.cpp
++++ b/src/deluge/model/sample/sample_holder_for_voice.cpp
+@@ -90,7 +90,9 @@ void SampleHolderForVoice::claimClusterReasons(bool reversed, int32_t clusterLoa
+ 	}
+ 
+ 	uint32_t duration = getDurationInSamples();
+-	auto duration_clusters = duration >> Cluster::size_magnitude;
++	auto duration_clusters = ((Sample*)audioFile)->isQoa
++	                             ? static_cast<uint32_t>(((Sample*)audioFile)->clusters.getNumElements())
++	                             : (duration >> Cluster::size_magnitude);
+ 	if (duration_clusters <= kMaxNumClustersLoadedAhead + kNumClustersLoadedAhead) {
+ 		D_PRINTLN("caching whole sample");
+ 		// claim the next few reasons for the sample instead since we can keep it all cached
+diff --git a/src/deluge/model/sample/sample_low_level_reader.cpp b/src/deluge/model/sample/sample_low_level_reader.cpp
+index 14e7c0c..d13c85d 100644
+--- a/src/deluge/model/sample/sample_low_level_reader.cpp
++++ b/src/deluge/model/sample/sample_low_level_reader.cpp
+@@ -41,6 +41,16 @@ void SampleLowLevelReader::unassignAllReasons(bool wontBeUsedAgain) {
+ // May return negative number - I think particularly if we're going in reversed and just cancelled reading from cache
+ int32_t SampleLowLevelReader::getPlayByteLowLevel(Sample* sample, SamplePlaybackGuide* guide,
+                                                   bool compensateForInterpolationBuffer) {
++	if (sample->isQoa) {
++		if (clusters[0] != nullptr) {
++			int32_t s = static_cast<int32_t>(qoa.currentSamplePos);
++			if (compensateForInterpolationBuffer && interpolationBufferSizeLastTime) {
++				s += -(interpolationBufferSizeLastTime >> 1) * guide->playDirection;
++			}
++			return static_cast<int32_t>(sample->audioDataStartPosBytes) + s * sample->numChannels * sample->byteDepth;
++		}
++		return (int32_t)guide->endPlaybackAtByte + (int32_t)(uint32_t)currentPlayPos * guide->playDirection;
++	}
+ 	if (clusters[0] != nullptr) {
+ 		uint32_t withinCluster = (uint32_t)currentPlayPos - (uint32_t)&clusters[0]->data + 4
+ 		                         - sample->byteDepth; // Remove deliberate misalignment
+@@ -91,6 +101,17 @@ bool SampleLowLevelReader::reassessReassessmentLocation(SamplePlaybackGuide* gui
+                                                         int32_t priorityRating) {
+ 	// D_PRINTLN("reassessing");
+ 
++	if (sample->isQoa) {
++		if (clusters[0] == nullptr) {
++			return true;
++		}
++		uint32_t savedSamplePos = qoa.currentSamplePos;
++		unassignAllReasons(false);
++		int32_t bytePos = static_cast<int32_t>(sample->audioDataStartPosBytes)
++		                  + static_cast<int32_t>(savedSamplePos) * sample->numChannels * sample->byteDepth;
++		return setupClustersForPlayFromByte(guide, sample, bytePos, priorityRating);
++	}
++
+ 	if (clusters[0] == nullptr) {
+ 		return true; // Is this for if we've gone past the end of the audio data, while re-pitching / interpolating?
+ 	}
+@@ -263,6 +284,31 @@ bool SampleLowLevelReader::setupClusersForInitialPlay(SamplePlaybackGuide* guide
+ // Call changeClusterIfNecessary() after this if byteOvershoot isn't 0
+ bool SampleLowLevelReader::setupClustersForPlayFromByte(SamplePlaybackGuide* guide, Sample* sample,
+                                                         int32_t startPlaybackAtByte, int32_t priorityRating) {
++	if (sample->isQoa) {
++		if (startPlaybackAtByte < static_cast<int32_t>(sample->audioDataStartPosBytes)
++		    || static_cast<uint64_t>(startPlaybackAtByte) >= sample->audioDataStartPosBytes + sample->audioDataLengthBytes) {
++			return false;
++		}
++		uint32_t sampleIdx = static_cast<uint32_t>(startPlaybackAtByte - sample->audioDataStartPosBytes)
++		                     / (sample->numChannels * sample->byteDepth);
++		int32_t clusterIndex = sample->qoaSampleToClusterIndex(sampleIdx);
++		int32_t endPlaybackAtByte = 0;
++		qoaFinalClusterIndex = guide->getFinalClusterIndex(sample, shouldObeyMarkers(), &endPlaybackAtByte);
++		qoaPriorityRating = priorityRating;
++
++		clusters[0] = sample->clusters.getElement(clusterIndex)
++		                  ->getCluster(sample, clusterIndex, CLUSTER_ENQUEUE, priorityRating);
++		if (!clusters[0] || !clusters[0]->loaded) {
++			return false;
++		}
++
++		qoa.reset();
++		qoa.currentSamplePos = sampleIdx;
++		qoaStopAtSample = (endPlaybackAtByte - static_cast<int32_t>(sample->audioDataStartPosBytes))
++		                  / (sample->numChannels * sample->byteDepth);
++		reassessmentAction = REASSESSMENT_ACTION_STOP_OR_LOOP;
++		return true;
++	}
+ 
+ 	// Change in Aug 2019 - we return false if stuff is out of range. Seems right? Previously we were constraining
+ 	// ClusterIndex to the range, but not changing startPlaybackAtByte - didn't seem to make sense. Or, should it maybe
+@@ -539,6 +585,10 @@ bool SampleLowLevelReader::considerUpcomingWindow(SamplePlaybackGuide* guide, Sa
+                                                   int32_t phaseIncrement, bool loopingAtLowLevel,
+                                                   int32_t interpolationBufferSize, bool allowEndlessSilenceAtEnd,
+                                                   int32_t priorityRating) {
++	if (sample->isQoa) {
++		return qoaConsiderUpcomingWindow(guide, sample, numSamples, phaseIncrement, loopingAtLowLevel,
++		                                 interpolationBufferSize, allowEndlessSilenceAtEnd, priorityRating);
++	}
+ 
+ 	if (ALPHA_OR_BETA_VERSION && phaseIncrement < 0) {
+ 		FREEZE_WITH_ERROR("E228");
+@@ -937,6 +987,13 @@ void SampleLowLevelReader::readSamplesResampled(int32_t** __restrict__ oscBuffer
+                                                 char** __restrict__ cacheWritePos, bool* __restrict__ doneAnySamplesYet,
+                                                 TimeStretcher* timeStretcher, bool bufferingToTimeStretcher,
+                                                 int32_t whichKernel) {
++	if (sample->isQoa) {
++		int32_t playDirection = (jumpAmount < 0) ? -1 : 1;
++		qoaReadSamplesResampled(oscBufferPos, numSamplesTotal, sample, playDirection, numChannels,
++		                        numChannelsAfterCondensing, phaseIncrement, amplitude, amplitudeIncrement,
++		                        interpolationBufferSize, writingCache, cacheWritePos, doneAnySamplesYet, whichKernel);
++		return;
++	}
+ 
+ 	uint32_t const bitMask = sample->bitMask;
+ 	int32_t const byteDepth = sample->byteDepth;
+@@ -1104,6 +1161,12 @@ void SampleLowLevelReader::readSamplesNative(int32_t** __restrict__ bufferPos, i
+                                              int32_t numChannelsAfterCondensing, int32_t* __restrict__ amplitude,
+                                              int32_t amplitudeIncrement, TimeStretcher* timeStretcher,
+                                              bool bufferingToTimeStretcher) {
++	if (sample->isQoa) {
++		int32_t playDirection = (jumpAmount < 0) ? -1 : 1;
++		qoaReadSamplesNative(bufferPos, numSamplesTotal, sample, playDirection, numChannels,
++		                     numChannelsAfterCondensing, amplitude, amplitudeIncrement);
++		return;
++	}
+ 
+ 	char* __restrict__ currentPlayPosNow = currentPlayPos;
+ 	int32_t* __restrict__ bufferPosNow = *bufferPos;
+@@ -1215,14 +1278,18 @@ void SampleLowLevelReader::steal_clusters(SampleLowLevelReader& other, bool stea
+ SampleLowLevelReader::SampleLowLevelReader(SampleLowLevelReader& other, bool stealReasons)
+     : oscPos{other.oscPos}, currentPlayPos{other.currentPlayPos}, reassessmentLocation{other.reassessmentLocation},
+       clusterStartLocation{other.clusterStartLocation}, reassessmentAction{other.reassessmentAction},
+-      interpolationBufferSizeLastTime{other.interpolationBufferSizeLastTime}, interpolator_{other.interpolator_} {
++      interpolationBufferSizeLastTime{other.interpolationBufferSizeLastTime}, interpolator_{other.interpolator_},
++      qoa{other.qoa}, qoaStopAtSample{other.qoaStopAtSample}, qoaFinalClusterIndex{other.qoaFinalClusterIndex},
++      qoaPriorityRating{other.qoaPriorityRating} {
+ 
+ 	steal_clusters(other, stealReasons);
+ }
+ SampleLowLevelReader::SampleLowLevelReader(SampleLowLevelReader&& other) noexcept
+     : oscPos{other.oscPos}, currentPlayPos{other.currentPlayPos}, reassessmentLocation{other.reassessmentLocation},
+       clusterStartLocation{other.clusterStartLocation}, reassessmentAction{other.reassessmentAction},
+-      interpolationBufferSizeLastTime{other.interpolationBufferSizeLastTime}, interpolator_{other.interpolator_} {
++      interpolationBufferSizeLastTime{other.interpolationBufferSizeLastTime}, interpolator_{other.interpolator_},
++      qoa{other.qoa}, qoaStopAtSample{other.qoaStopAtSample}, qoaFinalClusterIndex{other.qoaFinalClusterIndex},
++      qoaPriorityRating{other.qoaPriorityRating} {
+ 	steal_clusters(other, true);
+ }
+ SampleLowLevelReader& SampleLowLevelReader::operator=(SampleLowLevelReader&& other) noexcept {
+@@ -1236,7 +1303,413 @@ SampleLowLevelReader& SampleLowLevelReader::operator=(SampleLowLevelReader&& oth
+ 	reassessmentAction = other.reassessmentAction;
+ 	interpolationBufferSizeLastTime = other.interpolationBufferSizeLastTime;
+ 	interpolator_ = other.interpolator_;
++	qoa = other.qoa;
++	qoaStopAtSample = other.qoaStopAtSample;
++	qoaFinalClusterIndex = other.qoaFinalClusterIndex;
++	qoaPriorityRating = other.qoaPriorityRating;
+ 	unassignAllReasons(false);
+ 	steal_clusters(other, true);
+ 	return *this;
+ }
++
++bool SampleLowLevelReader::qoaConsiderUpcomingWindow(SamplePlaybackGuide* guide, Sample* sample, int32_t* numSamples,
++                                                       int32_t phaseIncrement, bool loopingAtLowLevel,
++                                                       int32_t interpolationBufferSize, bool allowEndlessSilenceAtEnd,
++                                                       int32_t priorityRating) {
++	qoaPriorityRating = priorityRating;
++
++	auto checkStopOrLoop = [&]() -> bool {
++		if (clusters[0] == nullptr) {
++			return false;
++		}
++		int32_t overshoot = (static_cast<int32_t>(qoa.currentSamplePos) - qoaStopAtSample) * guide->playDirection;
++		if (overshoot < 0) {
++			return true;
++		}
++		unassignAllReasons(false);
++		if (loopingAtLowLevel) {
++			int32_t overshootBytes = overshoot * sample->numChannels * sample->byteDepth;
++			return setupClusersForInitialPlay(guide, sample, overshootBytes, true, priorityRating);
++		}
++		currentPlayPos = nullptr;
++		return false;
++	};
++
++	if (phaseIncrement != kMaxSampleValue) {
++		if (!interpolationBufferSizeLastTime) {
++			interpolationBufferSizeLastTime = interpolationBufferSize;
++			int32_t halfBufferSize = interpolationBufferSize >> 1;
++
++			// Retrospective fill
++			if (clusters[0] == nullptr) {
++				for (int32_t i = halfBufferSize; i < interpolationBufferSize; i++) {
++					interpolator_.buffer_l[i] = 0;
++					interpolator_.buffer_r[i] = 0;
++				}
++			}
++			else {
++				int32_t s = static_cast<int32_t>(qoa.currentSamplePos);
++				for (int32_t i = halfBufferSize; i < interpolationBufferSize; i++) {
++					s -= guide->playDirection;
++					if (s >= 0 && s < static_cast<int32_t>(sample->lengthInSamples)) {
++						int16_t l = 0, r = 0;
++						if (qoa.getSample(sample, sample->numChannels, static_cast<uint32_t>(s), guide->playDirection,
++						                  clusters.data(), qoaFinalClusterIndex, priorityRating, l, r)) {
++							interpolator_.buffer_l[i] = l;
++							interpolator_.buffer_r[i] = r;
++						}
++						else {
++							interpolator_.buffer_l[i] = 0;
++							interpolator_.buffer_r[i] = 0;
++						}
++					}
++					else {
++						interpolator_.buffer_l[i] = 0;
++						interpolator_.buffer_r[i] = 0;
++					}
++				}
++			}
++
++			// Forward fill
++			for (int32_t i = halfBufferSize - 1; i >= 0; i--) {
++				if (clusters[0] == nullptr || !checkStopOrLoop()) {
++					interpolator_.buffer_l[i] = 0;
++					interpolator_.buffer_r[i] = 0;
++					currentPlayPos++;
++					if ((uint32_t)currentPlayPos >= (uint32_t)interpolationBufferSize) {
++						return false;
++					}
++					continue;
++				}
++				int16_t l = 0, r = 0;
++				if (!qoa.readNextSample(sample, sample->numChannels, guide->playDirection, clusters.data(),
++				                        qoaFinalClusterIndex, priorityRating, l, r)) {
++					unassignAllReasons(false);
++					currentPlayPos = nullptr;
++					return false;
++				}
++				interpolator_.buffer_l[i] = l;
++				if (sample->numChannels == 2) {
++					interpolator_.buffer_r[i] = r;
++				}
++			}
++		}
++		else if (interpolationBufferSizeLastTime != interpolationBufferSize) {
++			if (interpolationBufferSize < interpolationBufferSizeLastTime) {
++				int32_t offset = (interpolationBufferSizeLastTime - interpolationBufferSize) >> 1;
++				for (int32_t i = 0; i < interpolationBufferSize; i++) {
++					interpolator_.buffer_l[i] = interpolator_.buffer_l[i + offset];
++					if (sample->numChannels == 2) {
++						interpolator_.buffer_r[i] = interpolator_.buffer_r[i + offset];
++					}
++				}
++				if (clusters[0] != nullptr) {
++					qoa.currentSamplePos = static_cast<uint32_t>(
++					    std::max<int32_t>(0, static_cast<int32_t>(qoa.currentSamplePos) - offset * guide->playDirection));
++				}
++			}
++			else {
++				int32_t offset = (interpolationBufferSize - interpolationBufferSizeLastTime) >> 1;
++				for (int32_t i = 0; i < interpolationBufferSizeLastTime; i++) {
++					interpolator_.buffer_l[i + offset] = interpolator_.buffer_l[i];
++					if (sample->numChannels == 2) {
++						interpolator_.buffer_r[i + offset] = interpolator_.buffer_r[i];
++					}
++				}
++				for (int32_t i = offset - 1; i >= 0; i--) {
++					if (clusters[0] == nullptr || !checkStopOrLoop()) {
++						interpolator_.buffer_l[i] = 0;
++						interpolator_.buffer_r[i] = 0;
++						currentPlayPos++;
++						if ((uint32_t)currentPlayPos >= (uint32_t)interpolationBufferSize) {
++							return false;
++						}
++						continue;
++					}
++					int16_t l = 0, r = 0;
++					if (!qoa.readNextSample(sample, sample->numChannels, guide->playDirection, clusters.data(),
++					                        qoaFinalClusterIndex, priorityRating, l, r)) {
++						unassignAllReasons(false);
++						currentPlayPos = nullptr;
++						return false;
++					}
++					interpolator_.buffer_l[i] = l;
++					if (sample->numChannels == 2) {
++						interpolator_.buffer_r[i] = r;
++					}
++				}
++			}
++			interpolationBufferSizeLastTime = interpolationBufferSize;
++		}
++
++		oscPos += phaseIncrement;
++		int32_t numSamplesToJumpForward = oscPos >> 24;
++		if (numSamplesToJumpForward) {
++			oscPos &= 16777215;
++			if (clusters[0] && numSamplesToJumpForward > interpolationBufferSize) {
++				qoa.currentSamplePos = static_cast<uint32_t>(
++				    static_cast<int32_t>(qoa.currentSamplePos)
++				    + (numSamplesToJumpForward - interpolationBufferSize) * guide->playDirection);
++				numSamplesToJumpForward = interpolationBufferSize;
++			}
++			while (numSamplesToJumpForward--) {
++				if (!clusters[0]) {
++doQoaZeroes:
++					bufferZeroForInterpolation(sample->numChannels);
++					if (!allowEndlessSilenceAtEnd && (uint32_t)currentPlayPos >= (uint32_t)interpolationBufferSize) {
++						return false;
++					}
++				}
++				else {
++					if (!checkStopOrLoop()) {
++						if (!clusters[0]) {
++							goto doQoaZeroes;
++						}
++						return false;
++					}
++					int16_t l = 0, r = 0;
++					if (!qoa.readNextSample(sample, sample->numChannels, guide->playDirection, clusters.data(),
++					                        qoaFinalClusterIndex, priorityRating, l, r)) {
++						unassignAllReasons(false);
++						currentPlayPos = nullptr;
++						return false;
++					}
++					interpolator_.pushL(l);
++					if (sample->numChannels == 2) {
++						interpolator_.pushR(r);
++					}
++				}
++			}
++		}
++
++		if (*numSamples >= 2) {
++			int32_t samplesWeWant = ((uint64_t)phaseIncrement * (*numSamples - 1) + oscPos) >> 24;
++			if (!clusters[0]) {
++				if (allowEndlessSilenceAtEnd) {
++					return true;
++				}
++				uint32_t left = interpolationBufferSize - (uint32_t)currentPlayPos;
++				if (samplesWeWant > static_cast<int32_t>(left)) {
++					int32_t maxNum = ((uint64_t)(left << 24) + (16777215 - oscPos)) / phaseIncrement + 1;
++					if (maxNum < *numSamples) {
++						*numSamples = maxNum;
++					}
++				}
++			}
++			else {
++				int32_t samplesLeft = (qoaStopAtSample - static_cast<int32_t>(qoa.currentSamplePos)) * guide->playDirection;
++				if (samplesLeft < 0) {
++					samplesLeft = 0;
++				}
++				if (samplesWeWant > samplesLeft) {
++					int32_t maxNum = ((uint64_t)(static_cast<uint32_t>(samplesLeft) << 24) + (16777215 - oscPos))
++					                     / phaseIncrement
++					                 + 1;
++					if (maxNum < *numSamples) {
++						*numSamples = maxNum;
++					}
++				}
++			}
++		}
++		return *numSamples > 0;
++	}
++	else {
++		if (!checkStopOrLoop()) {
++			return false;
++		}
++		int32_t samplesLeft = (qoaStopAtSample - static_cast<int32_t>(qoa.currentSamplePos)) * guide->playDirection;
++		if (samplesLeft <= 0) {
++			return false;
++		}
++		if (*numSamples > samplesLeft) {
++			*numSamples = samplesLeft;
++		}
++		return true;
++	}
++}
++
++void SampleLowLevelReader::qoaReadSamplesNative(int32_t** __restrict__ bufferPos, int32_t numSamplesTotal,
++                                                Sample* sample, int32_t playDirection, int32_t numChannels,
++                                                int32_t numChannelsAfterCondensing, int32_t* __restrict__ amplitude,
++                                                int32_t amplitudeIncrement) {
++	int32_t* __restrict__ bufferPosNow = *bufferPos;
++	int32_t const* const bufferEndNow = bufferPosNow + numSamplesTotal * numChannelsAfterCondensing;
++
++	do {
++		int16_t sL = 0, sR = 0;
++		if (!qoa.readNextSample(sample, static_cast<uint8_t>(numChannels), static_cast<int8_t>(playDirection),
++		                        clusters.data(), qoaFinalClusterIndex, qoaPriorityRating, sL, sR)) {
++			// Cluster late/missing: output silence for remaining samples
++			while (bufferPosNow != bufferEndNow) {
++				*amplitude += amplitudeIncrement;
++				bufferPosNow += numChannelsAfterCondensing;
++			}
++			break;
++		}
++
++		int32_t sampleReadL = static_cast<int32_t>(sL) << 16;
++		int32_t sampleReadR = static_cast<int32_t>(sR) << 16;
++
++		if (numChannels == 2 && numChannelsAfterCondensing == 1) {
++			sampleReadL = ((sampleReadL >> 1) + (sampleReadR >> 1));
++		}
++
++		int32_t existingValueL = *bufferPosNow;
++		*amplitude += amplitudeIncrement;
++		*bufferPosNow = multiply_accumulate_32x32_rshift32_rounded(existingValueL, sampleReadL, *amplitude);
++		bufferPosNow++;
++
++		if (numChannelsAfterCondensing == 2) {
++			int32_t existingValueR = *bufferPosNow;
++			*bufferPosNow = multiply_accumulate_32x32_rshift32_rounded(existingValueR, sampleReadR, *amplitude);
++			bufferPosNow++;
++		}
++	} while (bufferPosNow != bufferEndNow);
++
++	*bufferPos = bufferPosNow;
++}
++
++void SampleLowLevelReader::qoaReadSamplesResampled(int32_t** __restrict__ oscBufferPos, int32_t numSamplesTotal,
++                                                   Sample* sample, int32_t playDirection, int32_t numChannels,
++                                                   int32_t numChannelsAfterCondensing, int32_t phaseIncrement,
++                                                   int32_t* __restrict__ amplitude, int32_t amplitudeIncrement,
++                                                   int32_t interpolationBufferSize, bool writingCache,
++                                                   char** __restrict__ cacheWritePos, bool* __restrict__ doneAnySamplesYet,
++                                                   int32_t whichKernel) {
++	int32_t* __restrict__ oscBufferPosNow = *oscBufferPos;
++	char* __restrict__ cacheWritePosNow = cacheWritePos ? (char*)*cacheWritePos : nullptr;
++	int32_t const* const oscBufferEnd = oscBufferPosNow + numSamplesTotal * numChannelsAfterCondensing;
++
++	if (interpolationBufferSize > 2) {
++		if (!*doneAnySamplesYet) {
++			*doneAnySamplesYet = true;
++			goto qoaSkipFirstSmooth;
++		}
++		do {
++			if (clusters[0] != nullptr) [[likely]] {
++				oscPos += phaseIncrement;
++				int32_t numSamplesToJumpForward = oscPos >> 24;
++				if (numSamplesToJumpForward) {
++					oscPos &= 16777215;
++					if (numSamplesToJumpForward > kInterpolationMaxNumSamples) {
++						qoa.currentSamplePos = static_cast<uint32_t>(
++						    static_cast<int32_t>(qoa.currentSamplePos)
++						    + (numSamplesToJumpForward - kInterpolationMaxNumSamples) * playDirection);
++						numSamplesToJumpForward = kInterpolationMaxNumSamples;
++					}
++					interpolator_.jumpForward(numSamplesToJumpForward);
++					for (int32_t idx = numSamplesToJumpForward - 1; idx >= 0; idx--) {
++						int16_t sL = 0, sR = 0;
++						if (qoa.readNextSample(sample, static_cast<uint8_t>(numChannels),
++						                       static_cast<int8_t>(playDirection), clusters.data(),
++						                       qoaFinalClusterIndex, qoaPriorityRating, sL, sR)) {
++							interpolator_.buffer_l[idx] = sL;
++							if (numChannels == 2) {
++								interpolator_.buffer_r[idx] = sR;
++							}
++						}
++						else {
++							interpolator_.buffer_l[idx] = 0;
++							interpolator_.buffer_r[idx] = 0;
++						}
++					}
++				}
++			}
++			else {
++				jumpForwardZeroes(interpolationBufferSize, numChannels, phaseIncrement);
++			}
++
++qoaSkipFirstSmooth:
++			auto sampleRead = interpolator_.interpolate(numChannels, whichKernel, oscPos);
++			int32_t existingValueL = *oscBufferPosNow;
++
++			if (writingCache) {
++				for (int32_t i = 4 - kCacheByteDepth; i < 4; i++) {
++					*cacheWritePosNow = ((char*)&sampleRead.l)[i];
++					cacheWritePosNow++;
++				}
++				if (numChannels == 2) {
++					for (int32_t i = 4 - kCacheByteDepth; i < 4; i++) {
++						*cacheWritePosNow = ((char*)&sampleRead.r)[i];
++						cacheWritePosNow++;
++					}
++				}
++			}
++
++			if (numChannels == 2 && numChannelsAfterCondensing == 1) {
++				sampleRead.l = ((sampleRead.l / 2) + (sampleRead.r / 2));
++			}
++
++			*amplitude += amplitudeIncrement;
++			*oscBufferPosNow = multiply_accumulate_32x32_rshift32_rounded(existingValueL, sampleRead.l, *amplitude);
++			oscBufferPosNow++;
++
++			if (numChannelsAfterCondensing == 2) {
++				int32_t existingValueR = *oscBufferPosNow;
++				*oscBufferPosNow = multiply_accumulate_32x32_rshift32_rounded(existingValueR, sampleRead.r, *amplitude);
++				oscBufferPosNow++;
++			}
++		} while (oscBufferPosNow != oscBufferEnd);
++	}
++	else {
++		if (!*doneAnySamplesYet) {
++			*doneAnySamplesYet = true;
++			goto qoaSkipFirstLinear;
++		}
++		do {
++			if (clusters[0] != nullptr) {
++				oscPos += phaseIncrement;
++				int32_t numSamplesToJumpForward = oscPos >> 24;
++				if (numSamplesToJumpForward != 0) {
++					oscPos &= 16777215;
++					if (numSamplesToJumpForward > 2) {
++						qoa.currentSamplePos = static_cast<uint32_t>(
++						    static_cast<int32_t>(qoa.currentSamplePos) + (numSamplesToJumpForward - 2) * playDirection);
++					}
++					if (numSamplesToJumpForward >= 2) {
++						int16_t sL = 0, sR = 0;
++						qoa.readNextSample(sample, static_cast<uint8_t>(numChannels), static_cast<int8_t>(playDirection),
++						                   clusters.data(), qoaFinalClusterIndex, qoaPriorityRating, sL, sR);
++						interpolator_.buffer_l[1] = sL;
++						interpolator_.buffer_r[1] = sR;
++					}
++					else {
++						interpolator_.buffer_l[1] = interpolator_.buffer_l[0];
++						interpolator_.buffer_r[1] = interpolator_.buffer_r[0];
++					}
++					int16_t sL = 0, sR = 0;
++					qoa.readNextSample(sample, static_cast<uint8_t>(numChannels), static_cast<int8_t>(playDirection),
++					                   clusters.data(), qoaFinalClusterIndex, qoaPriorityRating, sL, sR);
++					interpolator_.buffer_l[0] = sL;
++					interpolator_.buffer_r[0] = sR;
++				}
++			}
++			else {
++				jumpForwardZeroes(interpolationBufferSize, numChannels, phaseIncrement);
++			}
++
++qoaSkipFirstLinear:
++			auto sampleRead = interpolator_.interpolateLinear(numChannels, oscPos);
++			int32_t existingValueL = *oscBufferPosNow;
++
++			if (numChannels == 2 && numChannelsAfterCondensing == 1) {
++				sampleRead.l = ((sampleRead.l >> 1) + (sampleRead.r >> 1));
++			}
++
++			*amplitude += amplitudeIncrement;
++			*oscBufferPosNow = multiply_accumulate_32x32_rshift32_rounded(existingValueL, sampleRead.l, *amplitude);
++			oscBufferPosNow++;
++
++			if (numChannelsAfterCondensing == 2) {
++				int32_t existingValueR = *oscBufferPosNow;
++				*oscBufferPosNow = multiply_accumulate_32x32_rshift32_rounded(existingValueR, sampleRead.r, *amplitude);
++				oscBufferPosNow++;
++			}
++		} while (oscBufferPosNow != oscBufferEnd);
++	}
++
++	*oscBufferPos = oscBufferPosNow;
++	if (cacheWritePos) {
++		*cacheWritePos = cacheWritePosNow;
++	}
++}
+diff --git a/src/deluge/model/sample/sample_low_level_reader.h b/src/deluge/model/sample/sample_low_level_reader.h
+index 036d41f..7d9933b 100644
+--- a/src/deluge/model/sample/sample_low_level_reader.h
++++ b/src/deluge/model/sample/sample_low_level_reader.h
+@@ -21,6 +21,7 @@
+ 
+ #include "definitions_cxx.hpp"
+ #include "dsp/interpolate/interpolate.h"
++#include "model/sample/qoa_decoder.h"
+ #include <array>
+ #include <cstdint>
+ #define REASSESSMENT_ACTION_STOP_OR_LOOP 0
+@@ -105,8 +106,24 @@ public:
+ 
+ 	std::array<Cluster*, kNumClustersLoadedAhead> clusters = {nullptr, nullptr};
+ 
++	deluge::model::sample::QoaStreamState qoa{};
++	int32_t qoaStopAtSample{0};
++	int32_t qoaFinalClusterIndex{0};
++	int32_t qoaPriorityRating{1};
++
+ private:
+ 	bool assignClusters(SamplePlaybackGuide* guide, Sample* sample, int32_t clusterIndex, int32_t priorityRating);
++	bool qoaConsiderUpcomingWindow(SamplePlaybackGuide* guide, Sample* sample, int32_t* numSamples,
++	                                 int32_t phaseIncrement, bool loopingAtLowLevel, int32_t interpolationBufferSize,
++	                                 bool allowEndlessSilenceAtEnd, int32_t priorityRating);
++	void qoaReadSamplesNative(int32_t** __restrict__ oscBufferPos, int32_t numSamplesTotal, Sample* sample,
++	                          int32_t playDirection, int32_t numChannels, int32_t numChannelsAfterCondensing,
++	                          int32_t* __restrict__ amplitude, int32_t amplitudeIncrement);
++	void qoaReadSamplesResampled(int32_t** __restrict__ oscBufferPos, int32_t numSamplesTotal, Sample* sample,
++	                             int32_t playDirection, int32_t numChannels, int32_t numChannelsAfterCondensing,
++	                             int32_t phaseIncrement, int32_t* __restrict__ amplitude, int32_t amplitudeIncrement,
++	                             int32_t interpolationBufferSize, bool writingCache, char** __restrict__ cacheWritePos,
++	                             bool* __restrict__ doneAnySamplesYet, int32_t whichKernel);
+ 	bool fillInterpolationBufferForward(SamplePlaybackGuide* guide, Sample* sample, int32_t interpolationBufferSize,
+ 	                                    bool loopingAtLowLevel, int32_t numSpacesToFill, int32_t priorityRating);
+ };
+diff --git a/src/deluge/model/sample/sample_playback_guide.cpp b/src/deluge/model/sample/sample_playback_guide.cpp
+index 13edf25..f3f4956 100644
+--- a/src/deluge/model/sample/sample_playback_guide.cpp
++++ b/src/deluge/model/sample/sample_playback_guide.cpp
+@@ -56,7 +56,7 @@ int32_t SamplePlaybackGuide::getFinalClusterIndex(Sample* sample, bool obeyMarke
+ 		finalBytePos = endPlaybackAtByteNow + sample->byteDepth * sample->numChannels;
+ 	}
+ 
+-	return finalBytePos >> Cluster::size_magnitude;
++	return sample->qoaByteToClusterIndex(finalBytePos);
+ }
+ 
+ void SamplePlaybackGuide::setupPlaybackBounds(bool reversed) {
+diff --git a/src/deluge/storage/audio/audio_file.cpp b/src/deluge/storage/audio/audio_file.cpp
+index 277e478..2046ac6 100644
+--- a/src/deluge/storage/audio/audio_file.cpp
++++ b/src/deluge/storage/audio/audio_file.cpp
+@@ -20,6 +20,7 @@
+ #include "hid/display/display.h"
+ #include "io/debug/log.h"
+ #include "memory/general_memory_allocator.h"
++#include "model/sample/qoa_decoder.h"
+ #include "model/sample/sample.h"
+ #include "storage/audio/audio_file_manager.h"
+ #include "storage/audio/audio_file_reader.h"
+@@ -481,6 +482,40 @@ finishedWhileLoop:
+ 	return Error::NONE;
+ }
+ 
++
++Error AudioFile::loadFileQoa(AudioFileReader* reader, const uint8_t* topHeader12Bytes) {
++	if (type != AudioFileType::SAMPLE) {
++		return Error::FILE_NOT_LOADABLE_AS_WAVETABLE;
++	}
++
++	uint8_t headerBuf[16];
++	std::memcpy(headerBuf, topHeader12Bytes, 12);
++	Error error = reader->readBytes(reinterpret_cast<char*>(headerBuf + 12), 4);
++	if (error != Error::NONE) {
++		return error;
++	}
++
++	deluge::model::sample::QoaHeaderInfo info{};
++	if (!deluge::model::sample::parseQoaHeader(headerBuf, reader->fileSize, info)) {
++		return Error::FILE_UNSUPPORTED;
++	}
++
++	auto* sample = static_cast<Sample*>(this);
++	numChannels = info.numChannels;
++	sample->isQoa = true;
++	sample->sampleRate = info.sampleRate;
++	sample->byteDepth = 2;
++	sample->rawDataFormat = RawDataFormat::NATIVE;
++	sample->lengthInSamples = info.totalSamples;
++	sample->audioDataStartPosBytes = 0;
++	sample->audioDataLengthBytes = static_cast<uint64_t>(info.totalSamples) * info.numChannels * 2ULL;
++	sample->qoaFrameSizeBytes = deluge::model::sample::qoaFrameSizeBytes(info.numChannels);
++	sample->qoaFileSizeBytes = reader->fileSize;
++	sample->workOutBitMask();
++
++	return Error::NONE;
++}
++
+ void AudioFile::addReason() {
+ 	// If it was zero before, it's no longer unused
+ 	if (!numReasonsToBeLoaded) {
+diff --git a/src/deluge/storage/audio/audio_file.h b/src/deluge/storage/audio/audio_file.h
+index f725cd9..b0944c6 100644
+--- a/src/deluge/storage/audio/audio_file.h
++++ b/src/deluge/storage/audio/audio_file.h
+@@ -29,6 +29,7 @@ public:
+ 	~AudioFile() override = default;
+ 
+ 	Error loadFile(AudioFileReader* reader, bool isAiff, bool makeWaveTableWorkAtAllCosts);
++	Error loadFileQoa(AudioFileReader* reader, const uint8_t* topHeader12Bytes);
+ 	virtual void finalizeAfterLoad(uint32_t fileSize) {}
+ 
+ 	void addReason();
+diff --git a/src/deluge/storage/audio/audio_file_manager.cpp b/src/deluge/storage/audio/audio_file_manager.cpp
+index 2b0f89f..266ebf2 100644
+--- a/src/deluge/storage/audio/audio_file_manager.cpp
++++ b/src/deluge/storage/audio/audio_file_manager.cpp
+@@ -870,6 +870,9 @@ ramError:
+ 	         && topHeader[2] == 0x46464941) { // "AIFF"
+ 		*error = audioFile->loadFile(reader, true, makeWaveTableWorkAtAllCosts);
+ 	}
++	else if (topHeader[0] == 0x66616F71) { // "qoaf"
++		*error = audioFile->loadFileQoa(reader, reinterpret_cast<const uint8_t*>(topHeader));
++	}
+ 	else {
+ 		*error = Error::FILE_UNSUPPORTED;
+ 	}
+@@ -961,7 +964,17 @@ getOutEarly:
+ 	int32_t numSectors = Cluster::size >> 9;
+ 
+ 	// If this is the last Cluster, and we do know what the audio data length is...
+-	if (sample->audioDataLengthBytes && sample->audioDataLengthBytes != 0x8FFFFFFFFFFFFFFF) {
++	if (sample->isQoa) {
++		uint32_t startByteThisCluster = clusterIndex << Cluster::size_magnitude;
++		int32_t bytesToRead = static_cast<int32_t>(sample->qoaFileSizeBytes) - static_cast<int32_t>(startByteThisCluster);
++		if (bytesToRead <= 0) {
++			goto getOutEarly;
++		}
++		if (bytesToRead < static_cast<int32_t>(Cluster::size)) {
++			numSectors = ((bytesToRead - 1) >> 9) + 1;
++		}
++	}
++	else if (sample->audioDataLengthBytes && sample->audioDataLengthBytes != 0x8FFFFFFFFFFFFFFF) {
+ 		uint32_t audioDataEndPosBytes = sample->audioDataLengthBytes + sample->audioDataStartPosBytes;
+ 		uint32_t startByteThisCluster = clusterIndex << Cluster::size_magnitude;
+ 		int32_t bytesToRead = audioDataEndPosBytes - startByteThisCluster;
+@@ -1033,7 +1046,9 @@ getOutEarly:
+ 		goto getOutEarly;
+ 	}
+ 
+-	cluster.convertDataIfNecessary();
++	if (!sample->isQoa) {
++		cluster.convertDataIfNecessary();
++	}
+ 
+ #if ALPHA_OR_BETA_VERSION
+ 	if (cluster.numReasonsToBeLoaded < minNumReasonsAfter + 1) {
+diff --git a/src/deluge/util/functions.cpp b/src/deluge/util/functions.cpp
+index c1d99a4..86f38e6 100644
+--- a/src/deluge/util/functions.cpp
++++ b/src/deluge/util/functions.cpp
+@@ -1329,7 +1329,7 @@ bool isAudioFilename(char const* filename) {
+ 		return false;
+ 	}
+ 	auto* dotPos = strrchr(filename, '.');
+-	return (!strcasecmp(dotPos, ".WAV") || !strcasecmp(dotPos, ".AIF") || !strcasecmp(dotPos, ".AIFF"));
++	return (dotPos != NULL && (!strcasecmp(dotPos, ".WAV") || !strcasecmp(dotPos, ".AIF") || !strcasecmp(dotPos, ".AIFF") || !strcasecmp(dotPos, ".QOA")));
+ }
+ 
+ bool isAiffFilename(char const* filename) {
+-- 
+2.39.5
+
