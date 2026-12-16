@@ -1439,10 +1439,16 @@ char const* ModControllableAudio::getLPFModeDisplayName() {
 		return l10n::get(STRING_FOR_24DB_LADDER);
 	case FilterMode::TRANSISTOR_24DB_DRIVE:
 		return l10n::get(STRING_FOR_DRIVE);
+	case FilterMode::MS20_LPF:
+		return l10n::get(STRING_FOR_MS20);
 	case FilterMode::SVF_BAND:
 		return l10n::get(STRING_FOR_SVF_BAND);
 	case FilterMode::SVF_NOTCH:
 		return l10n::get(STRING_FOR_SVF_NOTCH);
+	case FilterMode::COMB:
+		return l10n::get(STRING_FOR_COMB);
+	case FilterMode::MORPH:
+		return l10n::get(STRING_FOR_MORPH);
 	default:
 		return l10n::get(STRING_FOR_NONE);
 	}
@@ -1473,6 +1479,12 @@ char const* ModControllableAudio::getHPFModeDisplayName() {
 		return l10n::get(STRING_FOR_SVF_BAND);
 	case FilterMode::SVF_NOTCH:
 		return l10n::get(STRING_FOR_SVF_NOTCH);
+	case FilterMode::COMB:
+		return l10n::get(STRING_FOR_COMB);
+	case FilterMode::MORPH:
+		return l10n::get(STRING_FOR_MORPH);
+	case FilterMode::MS20_HPF:
+		return l10n::get(STRING_FOR_MS20);
 	default:
 		return l10n::get(STRING_FOR_NONE);
 	}

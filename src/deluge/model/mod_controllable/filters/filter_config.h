@@ -26,15 +26,19 @@ enum class FilterMode {
 	TRANSISTOR_12DB,
 	TRANSISTOR_24DB,
 	TRANSISTOR_24DB_DRIVE, // filter logic relies on ladders being first and contiguous
+	MS20_LPF,              // LPF-only Sallen-Key
 	SVF_BAND,              // first HPF mode
-	SVF_NOTCH,             // last LPF mode
+	SVF_NOTCH,
+	COMB,
+	MORPH,                 // last LPF mode
 	HPLADDER,
+	MS20_HPF,              // HPF-only Sallen-Key
 	OFF, // Keep last as a sentinel. Signifies that the filter is not on, used for filter reset logic
 };
 constexpr int32_t kNumFilterModes = util::to_underlying(FilterMode::OFF) + 1;
 constexpr FilterMode kLastLadder = FilterMode::TRANSISTOR_24DB_DRIVE;
-constexpr int32_t kNumLPFModes = util::to_underlying(FilterMode::SVF_NOTCH) + 1;
-constexpr FilterMode lastLpfMode = FilterMode::SVF_NOTCH;
+constexpr int32_t kNumLPFModes = util::to_underlying(FilterMode::MORPH) + 1;
+constexpr FilterMode lastLpfMode = FilterMode::MORPH;
 constexpr FilterMode firstHPFMode = FilterMode::SVF_BAND;
 constexpr int32_t kFirstHPFMode = util::to_underlying(FilterMode::SVF_BAND);
 constexpr int32_t kNumHPFModes = util::to_underlying(FilterMode::OFF) - kFirstHPFMode;
@@ -54,8 +58,8 @@ FilterMode stringToLPFType(char const* string);
 
 namespace deluge::dsp::filter {
 
-enum class FilterFamily { LP_LADDER, SVF, HP_LADDER, NONE };
-constexpr uint8_t kNumFamilies = 3;
+enum class FilterFamily { LP_LADDER, MS20_LP, SVF, COMB, MORPH, HP_LADDER, MS20_HP, NONE };
+constexpr uint8_t kNumFamilies = 7;
 enum LpLadderType { LP12, LP24, DRIVE };
 constexpr uint8_t kNumLadders = 3;
 enum SVFType { BAND, NOTCH };
@@ -65,7 +69,7 @@ constexpr uint8_t kNumHPLadders = 1;
 
 using specificFilterType = uint8_t;
 // must match order of filter family declaration for indexing to work
-constexpr uint8_t numForVariant[kNumFamilies] = {kNumLadders, kNumSVF, kNumHPLadders};
+constexpr uint8_t numForVariant[kNumFamilies] = {kNumLadders, 1, kNumSVF, 1, 1, kNumHPLadders, 1};
 
 /// A filters family (types which can all share an implementation for toggling) and specific type within that family
 class SpecificFilter {
@@ -102,6 +106,22 @@ public:
 			family = FilterFamily::LP_LADDER;
 			type = LpLadderType::DRIVE;
 			break;
+		case FilterMode::MS20_LPF:
+			family = FilterFamily::MS20_LP;
+			type = 0;
+			break;
+		case FilterMode::COMB:
+			family = FilterFamily::COMB;
+			type = 0;
+			break;
+		case FilterMode::MORPH:
+			family = FilterFamily::MORPH;
+			type = 0;
+			break;
+		case FilterMode::MS20_HPF:
+			family = FilterFamily::MS20_HP;
+			type = 0;
+			break;
 		}
 	}
 
@@ -113,10 +133,14 @@ public:
 
 		switch (family) {
 		case FilterFamily::LP_LADDER:
+		case FilterFamily::MS20_LP:
+		case FilterFamily::MS20_HP:
 			return l10n::String::STRING_FOR_DRIVE;
 		case FilterFamily::HP_LADDER:
 			return l10n::String::STRING_FOR_FM;
 		case FilterFamily::SVF:
+		case FilterFamily::COMB:
+		case FilterFamily::MORPH:
 			return shortName ? l10n::String::STRING_FOR_MORPH_SHORT : l10n::String::STRING_FOR_MORPH;
 		default:
 			return l10n::String::STRING_FOR_NONE;
