@@ -712,6 +712,14 @@ char const* oscTypeToString(OscType oscType) {
 		return "formant";
 	case OscType::ADDITIVE:
 		return "additive";
+	case OscType::PHASE_DISTORTION:
+		return "phaseDistortion";
+	case OscType::WAVEFOLDER:
+		return "wavefolder";
+	case OscType::MODAL:
+		return "modal";
+	case OscType::GRANULAR:
+		return "granular";
 
 	case OscType::INPUT_L:
 		return "inLeft";
@@ -767,6 +775,18 @@ OscType stringToOscType(char const* string) {
 	}
 	else if (!strcmp(string, "additive")) {
 		return OscType::ADDITIVE;
+	}
+	else if (!strcmp(string, "phaseDistortion")) {
+		return OscType::PHASE_DISTORTION;
+	}
+	else if (!strcmp(string, "wavefolder")) {
+		return OscType::WAVEFOLDER;
+	}
+	else if (!strcmp(string, "modal")) {
+		return OscType::MODAL;
+	}
+	else if (!strcmp(string, "granular")) {
+		return OscType::GRANULAR;
 	}
 	else if (!strcmp(string, "inLeft")) {
 		return OscType::INPUT_L;

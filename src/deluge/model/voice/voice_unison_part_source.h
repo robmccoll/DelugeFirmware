@@ -51,4 +51,6 @@ public:
 	gsl::owner<DxVoice*> dxVoice = nullptr;
 	uint32_t extraPhases[6]{};
 	deluge::dsp::KarplusState* karplusState{nullptr};
+	deluge::dsp::ModalState* modalState{nullptr};
+	deluge::dsp::GranularState* granularState{nullptr};
 };

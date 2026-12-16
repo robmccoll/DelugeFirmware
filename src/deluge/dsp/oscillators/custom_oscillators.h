@@ -32,6 +32,26 @@ struct KarplusState {
 	void excite(uint8_t velocity, uint32_t seed);
 };
 
+struct ModalState {
+	static constexpr int kNumModes = 6;
+	float x[kNumModes]{};
+	float y[kNumModes]{};
+
+	void excite(uint8_t velocity, uint32_t seed);
+};
+
+struct GranularState {
+	static constexpr uint16_t kSourceLen = 1024;
+	static constexpr uint16_t kSourceMask = kSourceLen - 1;
+	static constexpr int kNumGrains = 4;
+	int16_t source[kSourceLen]{};
+	float grainPos[kNumGrains]{};
+	float grainPhase[kNumGrains]{};
+	uint32_t rng{0x9E3779B9u};
+
+	void init(uint8_t velocity, uint32_t seed);
+};
+
 /// Fast interpolated 256-entry sine lookup returning q31_t in [-2^31, 2^31-1]
 int32_t lookupSineQ31(uint32_t phase);
 
@@ -52,6 +72,22 @@ void renderFormantOsc(uint32_t* startPhase, int32_t amplitude, int32_t* bufferSt
                       int32_t amplitudeIncrement);
 
 void renderAdditiveOsc(uint32_t* startPhase, int32_t amplitude, int32_t* bufferStart, int32_t numSamples,
+                       uint32_t phaseIncrement, uint32_t pulseWidth, int32_t waveIndex, bool applyAmplitude,
+                       int32_t amplitudeIncrement);
+
+void renderPhaseDistortion(uint32_t* startPhase, int32_t amplitude, int32_t* bufferStart, int32_t numSamples,
+                           uint32_t phaseIncrement, uint32_t pulseWidth, int32_t waveIndex, bool applyAmplitude,
+                           int32_t amplitudeIncrement);
+
+void renderWavefolder(uint32_t* startPhase, int32_t amplitude, int32_t* bufferStart, int32_t numSamples,
+                      uint32_t phaseIncrement, uint32_t pulseWidth, int32_t waveIndex, bool applyAmplitude,
+                      int32_t amplitudeIncrement);
+
+void renderModalOsc(ModalState* state, int32_t amplitude, int32_t* bufferStart, int32_t numSamples,
+                    uint32_t phaseIncrement, uint32_t pulseWidth, int32_t waveIndex, bool applyAmplitude,
+                    int32_t amplitudeIncrement);
+
+void renderGranularOsc(GranularState* state, int32_t amplitude, int32_t* bufferStart, int32_t numSamples,
                        uint32_t phaseIncrement, uint32_t pulseWidth, int32_t waveIndex, bool applyAmplitude,
                        int32_t amplitudeIncrement);
 

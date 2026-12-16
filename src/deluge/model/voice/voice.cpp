@@ -1391,7 +1391,8 @@ cantBeDoingOscSyncForFirstOsc:
 					    phaseIncrements[s], pulseWidth, &unisonParts[u].sources[s].oscPos, false, 0,
 					    doingOscSyncThisOscillator, oscSyncPos[u], phaseIncrements[0], sound.oscRetriggerPhase[s],
 					    sourceWaveIndexIncrements[s], sourceWaveIndexesLastTime[s], waveTable,
-					    unisonParts[u].sources[s].extraPhases, unisonParts[u].sources[s].karplusState);
+					    unisonParts[u].sources[s].extraPhases, unisonParts[u].sources[s].karplusState,
+					    unisonParts[u].sources[s].modalState, unisonParts[u].sources[s].granularState);
 
 					// Sine and triangle waves come out bigger in fixed-amplitude rendering (for arbitrary reasons), so
 					// we need to compensate
@@ -2531,7 +2532,8 @@ dontUseCache: {}
 			                           amplitudeIncrement, doOscSync, oscSyncPosThisUnison,
 			                           oscSyncPhaseIncrementsThisUnison, oscRetriggerPhase, waveIndexIncrement,
 			                           sourceWaveIndexesLastTime[s], waveTable, unisonParts[u].sources[s].extraPhases,
-			                           unisonParts[u].sources[s].karplusState);
+			                           unisonParts[u].sources[s].karplusState,
+			                           unisonParts[u].sources[s].modalState, unisonParts[u].sources[s].granularState);
 
 			if (stereoBuffer) {
 				// TODO: if render buffer was typed we could use addPannedMono()

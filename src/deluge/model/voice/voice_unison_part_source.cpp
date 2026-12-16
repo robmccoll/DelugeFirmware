@@ -101,6 +101,22 @@ bool VoiceUnisonPartSource::noteOn(Voice* voice, Source* source, VoiceSamplePlay
 				karplusState->excite(velocity, oscPos ^ (static_cast<uint32_t>(velocity) * 0x9E3779B9u));
 			}
 		}
+		else if (synthMode != SynthMode::FM && source->oscType == OscType::MODAL) {
+			if (modalState == nullptr) {
+				modalState = (deluge::dsp::ModalState*)delugeAlloc(sizeof(deluge::dsp::ModalState));
+			}
+			if (modalState != nullptr) {
+				modalState->excite(velocity, oscPos ^ (static_cast<uint32_t>(velocity) * 0x9E3779B9u));
+			}
+		}
+		else if (synthMode != SynthMode::FM && source->oscType == OscType::GRANULAR) {
+			if (granularState == nullptr) {
+				granularState = (deluge::dsp::GranularState*)delugeAlloc(sizeof(deluge::dsp::GranularState));
+			}
+			if (granularState != nullptr && resetEverything) {
+				granularState->init(velocity, oscPos ^ (static_cast<uint32_t>(velocity) * 0x9E3779B9u));
+			}
+		}
 	}
 
 	if (resetEverything) {
@@ -126,6 +142,16 @@ void VoiceUnisonPartSource::unassign(bool deletingSong) {
 	if (karplusState != nullptr) {
 		delugeDealloc(karplusState);
 		karplusState = nullptr;
+	}
+
+	if (modalState != nullptr) {
+		delugeDealloc(modalState);
+		modalState = nullptr;
+	}
+
+	if (granularState != nullptr) {
+		delugeDealloc(granularState);
+		granularState = nullptr;
 	}
 
 	if (livePitchShifter != nullptr) {

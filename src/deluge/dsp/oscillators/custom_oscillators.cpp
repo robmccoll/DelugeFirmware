@@ -19,6 +19,7 @@
 #include "util/fixedpoint.h"
 #include "util/lookuptables/lookuptables.h"
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace deluge::dsp {
@@ -337,6 +338,282 @@ void renderAdditiveOsc(uint32_t* startPhase, int32_t amplitude, int32_t* bufferS
 		}
 		writeOscSample(lshiftAndSaturate<1>(sum), dst++, applyAmplitude, ampNow, ampInc);
 		phase += phaseIncrement;
+	}
+}
+
+void renderPhaseDistortion(uint32_t* startPhase, int32_t amplitude, int32_t* bufferStart, int32_t numSamples,
+                           uint32_t phaseIncrement, uint32_t pulseWidth, int32_t waveIndex, bool applyAmplitude,
+                           int32_t amplitudeIncrement) {
+	// Casio CZ-inspired Phase Distortion
+	// pulseWidth -> distortion depth (0 = pure sine, 1 = maximum harmonic warp)
+	// waveIndex  -> shape mode: 0 = Saw, 0.33 = Square, 0.66 = Narrow Pulse, 1.0 = Resonant
+	float depth = pulseWidthToUnit(pulseWidth);
+	float mode = paramSignedToUnit(waveIndex);
+
+	// Piecewise knee in [0.04, 0.5] for Saw/Square/Pulse
+	float knee = 0.5f - depth * 0.46f;
+	uint32_t kneeU32 = static_cast<uint32_t>(knee * 4294967295.0f);
+	float resMult = 1.0f + depth * 7.0f;
+
+	uint32_t phase = *startPhase - phaseIncrement * static_cast<uint32_t>(numSamples);
+	int32_t ampNow = amplitude << 1;
+	int32_t ampInc = amplitudeIncrement << 1;
+	int32_t* dst = bufferStart;
+
+	for (int32_t i = 0; i < numSamples; ++i) {
+		float pNorm = static_cast<float>(phase) / 4294967296.0f;
+		int32_t out = 0;
+
+		if (mode < 0.333f) {
+			// Saw <-> Square blend
+			float b = mode * 3.0f;
+			// Saw warp: compress [0, knee] -> [0, 0.5], expand [knee, 1] -> [0.5, 1]
+			float pSaw = (pNorm < knee) ? (pNorm * (0.5f / knee)) : (0.5f + (pNorm - knee) * (0.5f / (1.0f - knee)));
+			// Square warp: compress both halves symmetrically
+			float halfP = (pNorm < 0.5f) ? pNorm : (pNorm - 0.5f);
+			float k2 = std::max(0.02f, knee * 0.5f);
+			float pSqHalf = (halfP < k2) ? (halfP * (0.5f / k2)) : 0.5f;
+			float pSq = (pNorm < 0.5f) ? pSqHalf : (0.5f + pSqHalf);
+
+			float pWarp = pSaw * (1.0f - b) + pSq * b;
+			uint32_t warped = static_cast<uint32_t>(pWarp * 4294967295.0f);
+			// Cosine wave starting at -1..+1 (0x40000000 offset)
+			out = -lookupSineQ31(warped + 0x40000000u) >> 1;
+		}
+		else if (mode < 0.666f) {
+			// Square <-> Narrow Pulse blend
+			float b = (mode - 0.333f) * 3.0f;
+			float halfP = (pNorm < 0.5f) ? pNorm : (pNorm - 0.5f);
+			float k2 = std::max(0.02f, knee * 0.5f);
+			float pSqHalf = (halfP < k2) ? (halfP * (0.5f / k2)) : 0.5f;
+			float pSq = (pNorm < 0.5f) ? pSqHalf : (0.5f + pSqHalf);
+
+			float pPulse = (phase < kneeU32) ? (pNorm / knee) : 1.0f;
+			float pWarp = pSq * (1.0f - b) + pPulse * b;
+			uint32_t warped = static_cast<uint32_t>(pWarp * 4294967295.0f);
+			out = -lookupSineQ31(warped + 0x40000000u) >> 1;
+		}
+		else {
+			// Narrow Pulse <-> CZ Resonant Synced Windowed Carrier
+			float b = (mode - 0.666f) * 3.0f;
+			float pPulse = (phase < kneeU32) ? (pNorm / knee) : 1.0f;
+			int32_t pulseOut = -lookupSineQ31(static_cast<uint32_t>(pPulse * 4294967295.0f) + 0x40000000u) >> 1;
+
+			uint32_t resPhase = static_cast<uint32_t>(pNorm * resMult * 4294967296.0f);
+			int32_t carrier = lookupSineQ31(resPhase + 0x40000000u) >> 1;
+			// Window: (1 - pNorm) inverted ramp so carrier decays cleanly to zero at cycle wrap
+			int32_t winQ15 = static_cast<int32_t>((1.0f - pNorm) * 32767.0f);
+			int32_t resOut = ((carrier >> 15) * winQ15);
+
+			int32_t bQ15 = static_cast<int32_t>(b * 32767.0f);
+			out = ((pulseOut >> 15) * (32767 - bQ15)) + ((resOut >> 15) * bQ15);
+		}
+
+		writeOscSample(lshiftAndSaturate<1>(out), dst++, applyAmplitude, ampNow, ampInc);
+		phase += phaseIncrement;
+	}
+}
+
+void renderWavefolder(uint32_t* startPhase, int32_t amplitude, int32_t* bufferStart, int32_t numSamples,
+                      uint32_t phaseIncrement, uint32_t pulseWidth, int32_t waveIndex, bool applyAmplitude,
+                      int32_t amplitudeIncrement) {
+	// West Coast Sine-core Wavefolder using lookupSineQ31 as trigonometric folder
+	// waveIndex  -> Fold drive (1.0x .. 6.5x)
+	// pulseWidth -> Symmetry / DC bias (-0.5 .. +0.5 of a fold cycle)
+	float drive = 1.0f + paramSignedToUnit(waveIndex) * 5.5f;
+	float symBias = (pulseWidthToUnit(pulseWidth) - 0.5f) * 0.9f;
+
+	// Scale so drive=1.0 maps [-1, +1] -> [-0.25, +0.25] of sine cycle (clean sine)
+	int32_t driveQ12 = static_cast<int32_t>((drive * 0.25f) * 4096.0f);
+	int32_t biasPhase = static_cast<int32_t>(symBias * 1073741824.0f);
+
+	uint32_t phase = *startPhase - phaseIncrement * static_cast<uint32_t>(numSamples);
+	int32_t ampNow = amplitude << 1;
+	int32_t ampInc = amplitudeIncrement << 1;
+	int32_t* dst = bufferStart;
+
+	for (int32_t i = 0; i < numSamples; ++i) {
+		int32_t core = lookupSineQ31(phase) >> 12; // [-524288, +524287]
+		int32_t foldedPhase = (core * driveQ12) + biasPhase;
+		// Subtract DC offset of sin(biasPhase) so quiet notes stay centered
+		int32_t folded = lookupSineQ31(static_cast<uint32_t>(foldedPhase));
+		writeOscSample(folded, dst++, applyAmplitude, ampNow, ampInc);
+		phase += phaseIncrement;
+	}
+}
+
+void ModalState::excite(uint8_t velocity, uint32_t seed) {
+	uint32_t rng = seed ? seed : 0xDEADBEEFu;
+	float vel = 0.25f + 0.75f * (static_cast<float>(velocity) / 127.0f);
+	// Mode excitation amplitudes roll off slightly for higher modes + tiny seed jitter
+	static constexpr float kBaseAmp[kNumModes] = {0.42f, 0.30f, 0.22f, 0.16f, 0.12f, 0.08f};
+	for (int m = 0; m < kNumModes; ++m) {
+		rng ^= rng << 13;
+		rng ^= rng >> 17;
+		rng ^= rng << 5;
+		float jitter = 0.85f + 0.30f * (static_cast<float>(rng & 0xFFFFu) / 65536.0f);
+		x[m] = kBaseAmp[m] * vel * jitter;
+		y[m] = 0.0f;
+	}
+}
+
+void renderModalOsc(ModalState* state, int32_t amplitude, int32_t* bufferStart, int32_t numSamples,
+                    uint32_t phaseIncrement, uint32_t pulseWidth, int32_t waveIndex, bool applyAmplitude,
+                    int32_t amplitudeIncrement) {
+	if (!state || phaseIncrement == 0) {
+		return;
+	}
+
+	// 6 coupled-form quadrature modes
+	// pulseWidth -> Material / inharmonicity: 0=Wood/Marimba, 0.5=Bell, 1.0=Metallic Plate
+	// waveIndex  -> Decay time: 0=Short dry hit, 1.0=Long resonant chime
+	static constexpr float kHarmonic[ModalState::kNumModes] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f};
+	static constexpr float kBell[ModalState::kNumModes] = {1.0f, 2.0f, 2.756f, 3.89f, 5.404f, 6.90f};
+	static constexpr float kPlate[ModalState::kNumModes] = {1.0f, 1.58f, 2.31f, 3.17f, 4.42f, 5.89f};
+
+	float mat = pulseWidthToUnit(pulseWidth);
+	float decayParam = paramSignedToUnit(waveIndex);
+	// Base per-sample pole radius for mode 0 (~0.9992 short .. ~0.99994 long)
+	float baseTau = 1200.0f + decayParam * decayParam * 38000.0f;
+
+	float f0Rad = (static_cast<float>(phaseIncrement) / 4294967296.0f) * 6.283185307f;
+	float rc[ModalState::kNumModes];
+	float rs[ModalState::kNumModes];
+	bool active[ModalState::kNumModes];
+
+	for (int m = 0; m < ModalState::kNumModes; ++m) {
+		float ratio;
+		if (mat < 0.5f) {
+			float t = mat * 2.0f;
+			ratio = kHarmonic[m] * (1.0f - t) + kBell[m] * t;
+		}
+		else {
+			float t = (mat - 0.5f) * 2.0f;
+			ratio = kBell[m] * (1.0f - t) + kPlate[m] * t;
+		}
+		float omega = f0Rad * ratio;
+		if (omega >= 2.85f) { // Mute modes near/above Nyquist
+			active[m] = false;
+			rc[m] = 0.0f;
+			rs[m] = 0.0f;
+			continue;
+		}
+		active[m] = true;
+		// Higher modes decay faster (natural physical damping)
+		float modeTau = baseTau / (1.0f + static_cast<float>(m) * 0.55f);
+		float r = std::exp(-1.0f / modeTau);
+		rc[m] = r * std::cos(omega);
+		rs[m] = r * std::sin(omega);
+	}
+
+	int32_t ampNow = amplitude << 1;
+	int32_t ampInc = amplitudeIncrement << 1;
+	int32_t* dst = bufferStart;
+
+	for (int32_t i = 0; i < numSamples; ++i) {
+		float sum = 0.0f;
+		for (int m = 0; m < ModalState::kNumModes; ++m) {
+			if (!active[m]) {
+				continue;
+			}
+			float x = state->x[m];
+			float y = state->y[m];
+			float nx = x * rc[m] - y * rs[m];
+			float ny = x * rs[m] + y * rc[m];
+			state->x[m] = nx;
+			state->y[m] = ny;
+			sum += ny;
+		}
+		int32_t q31 = static_cast<int32_t>(std::clamp(sum * 1600000000.0f, -2147483000.0f, 2147483000.0f));
+		writeOscSample(q31, dst++, applyAmplitude, ampNow, ampInc);
+	}
+}
+
+void GranularState::init(uint8_t velocity, uint32_t seed) {
+	rng = seed ? seed : 0xCAFE1234u;
+	float velScale = 0.55f + 0.45f * (static_cast<float>(velocity) / 127.0f);
+
+	// Synthesize an evolving 1024-sample wavetable cloud source:
+	// morphs smoothly across harmonics, FM-like partials, and subtle air shimmer
+	for (uint16_t i = 0; i < kSourceLen; ++i) {
+		float pos = static_cast<float>(i) / static_cast<float>(kSourceLen); // 0..1
+		float theta = pos * 6.283185307f;
+		float f1 = std::sin(theta * 4.0f);
+		float f2 = std::sin(theta * 8.0f + 0.7f * std::sin(theta * 2.0f)) * (0.3f + 0.5f * pos);
+		float f3 = std::sin(theta * 12.0f + 1.1f * pos) * (0.15f + 0.45f * std::sin(pos * 3.14159265f));
+		float f4 = std::sin(theta * 20.0f) * (0.25f * pos * pos);
+		rng ^= rng << 13;
+		rng ^= rng >> 17;
+		rng ^= rng << 5;
+		float air = (static_cast<float>(static_cast<int16_t>(rng >> 16)) / 32768.0f) * 0.04f;
+		float val = (f1 * 0.45f + f2 * 0.30f + f3 * 0.25f + f4 * 0.20f + air) * velScale;
+		source[i] = static_cast<int16_t>(std::clamp(val * 26000.0f, -32767.0f, 32767.0f));
+	}
+
+	for (int g = 0; g < kNumGrains; ++g) {
+		grainPhase[g] = static_cast<float>(g) / static_cast<float>(kNumGrains);
+		grainPos[g] = static_cast<float>(g * 64);
+	}
+}
+
+void renderGranularOsc(GranularState* state, int32_t amplitude, int32_t* bufferStart, int32_t numSamples,
+                       uint32_t phaseIncrement, uint32_t pulseWidth, int32_t waveIndex, bool applyAmplitude,
+                       int32_t amplitudeIncrement) {
+	if (!state || phaseIncrement == 0) {
+		return;
+	}
+
+	// waveIndex  -> Scan position across the 1024-sample cloud wavetable
+	// pulseWidth -> Grain size & scatter/detune (0 = tight pitched micro-grains, 1 = wide shimmering cloud)
+	float scanCenter = paramSignedToUnit(waveIndex) * static_cast<float>(GranularState::kSourceLen);
+	float spread = pulseWidthToUnit(pulseWidth);
+
+	// Pitch-track grain read speed relative to fundamental (4 cycles per 1024-sample source)
+	float cyclesPerSec = (static_cast<float>(phaseIncrement) / 4294967296.0f);
+	float baseReadInc = cyclesPerSec * 256.0f; // 1024 / 4 cycles
+	// Grain window rate: ~12 Hz (tight) .. ~4 Hz (long lush grains)
+	float grainEnvInc = (0.00045f - spread * 0.00030f);
+
+	static constexpr float kGrainDetune[GranularState::kNumGrains] = {-0.018f, -0.005f, 0.006f, 0.021f};
+
+	int32_t ampNow = amplitude << 1;
+	int32_t ampInc = amplitudeIncrement << 1;
+	int32_t* dst = bufferStart;
+
+	for (int32_t i = 0; i < numSamples; ++i) {
+		float sum = 0.0f;
+		for (int g = 0; g < GranularState::kNumGrains; ++g) {
+			float gp = state->grainPhase[g] + grainEnvInc;
+			if (gp >= 1.0f) {
+				gp -= 1.0f;
+				state->rng ^= state->rng << 13;
+				state->rng ^= state->rng >> 17;
+				state->rng ^= state->rng << 5;
+				float jitter = (static_cast<float>(state->rng & 0xFFFFu) / 65536.0f - 0.5f) * (24.0f + spread * 220.0f);
+				state->grainPos[g] = scanCenter + jitter;
+			}
+			state->grainPhase[g] = gp;
+
+			// Raised parabolic Hann-like window: 4 * p * (1 - p) in [0, 1]
+			float win = 4.0f * gp * (1.0f - gp);
+
+			float readPos = state->grainPos[g];
+			// Wrap into [0, kSourceLen)
+			int32_t pInt = static_cast<int32_t>(std::floor(readPos));
+			float frac = readPos - static_cast<float>(pInt);
+			uint16_t idx0 = static_cast<uint16_t>(pInt) & GranularState::kSourceMask;
+			uint16_t idx1 = (idx0 + 1u) & GranularState::kSourceMask;
+			float s0 = static_cast<float>(state->source[idx0]);
+			float s1 = static_cast<float>(state->source[idx1]);
+			float sample = s0 + (s1 - s0) * frac;
+
+			sum += sample * win;
+			state->grainPos[g] = readPos + baseReadInc * (1.0f + kGrainDetune[g] * (0.25f + spread * 1.5f));
+		}
+
+		// Normalize 4 overlapping grains (avg window sum ~2.0) to Q31
+		int32_t q31 = static_cast<int32_t>(std::clamp(sum * 28000.0f, -2147483000.0f, 2147483000.0f));
+		writeOscSample(q31, dst++, applyAmplitude, ampNow, ampInc);
 	}
 }
 

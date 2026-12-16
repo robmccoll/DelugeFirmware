@@ -30,7 +30,8 @@ Oscillator::renderOsc(OscType type, int32_t amplitude, int32_t* bufferStart, int
                       int32_t amplitudeIncrement, bool doOscSync, uint32_t resetterPhase,
                       uint32_t resetterPhaseIncrement, uint32_t retriggerPhase, int32_t waveIndexIncrement,
                       int sourceWaveIndexLastTime, WaveTable* waveTable,
-                      uint32_t* extraPhases, KarplusState* karplusState) {
+                      uint32_t* extraPhases, KarplusState* karplusState, ModalState* modalState,
+                      GranularState* granularState) {
 
 	// We save a decent bit of processing power by grabbing a local copy of the phase to work with, and just
 	// incrementing the startPhase once
@@ -59,6 +60,26 @@ Oscillator::renderOsc(OscType type, int32_t amplitude, int32_t* bufferStart, int
 	}
 	if (type == OscType::ADDITIVE) {
 		renderAdditiveOsc(startPhase, amplitude, bufferStart, numSamples, phaseIncrement, pulseWidth,
+		                  sourceWaveIndexLastTime, applyAmplitude, amplitudeIncrement);
+		return;
+	}
+	if (type == OscType::PHASE_DISTORTION) {
+		renderPhaseDistortion(startPhase, amplitude, bufferStart, numSamples, phaseIncrement, pulseWidth,
+		                      sourceWaveIndexLastTime, applyAmplitude, amplitudeIncrement);
+		return;
+	}
+	if (type == OscType::WAVEFOLDER) {
+		renderWavefolder(startPhase, amplitude, bufferStart, numSamples, phaseIncrement, pulseWidth,
+		                 sourceWaveIndexLastTime, applyAmplitude, amplitudeIncrement);
+		return;
+	}
+	if (type == OscType::MODAL) {
+		renderModalOsc(modalState, amplitude, bufferStart, numSamples, phaseIncrement, pulseWidth,
+		               sourceWaveIndexLastTime, applyAmplitude, amplitudeIncrement);
+		return;
+	}
+	if (type == OscType::GRANULAR) {
+		renderGranularOsc(granularState, amplitude, bufferStart, numSamples, phaseIncrement, pulseWidth,
 		                  sourceWaveIndexLastTime, applyAmplitude, amplitudeIncrement);
 		return;
 	}

@@ -1006,5 +1006,10 @@
     "STRING_FOR_SUPERSAW": "SuperSaw",
     "STRING_FOR_FORMANT": "Formant",
     "STRING_FOR_ADDITIVE": "Additive",
-    "STRING_FOR_NOISE_COLOR": "Noise color"
+    "STRING_FOR_NOISE_COLOR": "Noise color",
+    "STRING_FOR_PHASE_DISTORTION": "Phase Dist",
+    "STRING_FOR_WAVEFOLDER": "Wavefold",
+    "STRING_FOR_MODAL": "Modal",
+    "STRING_FOR_GRANULAR": "Granular",
+    "STRING_FOR_OSC_WAVEFOLDER": "Wavefold"
 }
