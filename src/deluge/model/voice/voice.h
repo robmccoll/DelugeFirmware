@@ -143,6 +143,9 @@ private:
 	uint16_t lfsrState{0x7FFF};
 	float lfsrPhase{0.0f};
 	int32_t lfsrCurrentSample{2147483000};
+	int32_t envFollowerState{0};
+	int32_t oscALastSample{0};
+	uint32_t pendingModSourcesChanged{0};
 
 	void renderBasicSource(Sound& sound, ParamManagerForTimeline* paramManager, int32_t s, int32_t* oscBuffer,
 	                       int32_t numSamples, bool stereoBuffer, int32_t sourceAmplitude,

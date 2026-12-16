@@ -311,6 +311,11 @@ enum class PatchSource : uint8_t {
 	VELOCITY,
 	NOTE,
 	RANDOM,
+	VOICE_INDEX,
+	ARP_STEP,
+	ENV_FOLLOWER,
+	STEP_RANDOM,
+	OSC_A_AUDIO,
 	NONE,
 
 	// Used for shortcuts

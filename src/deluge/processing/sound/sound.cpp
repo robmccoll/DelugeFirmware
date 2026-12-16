@@ -145,6 +145,12 @@ void Sound::initParams(ParamManager* paramManager) {
 	    getParamFromUserValue(params::GLOBAL_VOLUME_POST_FX, kDefaultSoundVolumeUserValue));
 	patchedParams->params[params::GLOBAL_VOLUME_POST_REVERB_SEND].setCurrentValueBasicForSetup(0);
 	patchedParams->params[params::LOCAL_FOLD].setCurrentValueBasicForSetup(-2147483648);
+	patchedParams->params[params::LOCAL_OSC_A_CHAR].setCurrentValueBasicForSetup(0);
+	patchedParams->params[params::LOCAL_OSC_B_CHAR].setCurrentValueBasicForSetup(0);
+	patchedParams->params[params::GLOBAL_NOISE_COLOR].setCurrentValueBasicForSetup(0);
+	patchedParams->params[params::GLOBAL_MOD_FX_OFFSET].setCurrentValueBasicForSetup(0);
+	patchedParams->params[params::GLOBAL_MOD_FX_FEEDBACK].setCurrentValueBasicForSetup(0);
+	patchedParams->params[params::GLOBAL_BUS_FOLD].setCurrentValueBasicForSetup(0);
 	patchedParams->params[params::LOCAL_HPF_RESONANCE].setCurrentValueBasicForSetup(-2147483648);
 	patchedParams->params[params::LOCAL_HPF_FREQ].setCurrentValueBasicForSetup(-2147483648);
 	patchedParams->params[params::LOCAL_HPF_MORPH].setCurrentValueBasicForSetup(-2147483648);
@@ -1280,6 +1286,36 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
 		ENSURE_PARAM_MANAGER_EXISTS
 		patchedParams->readParam(reader, patchedParamsSummary, params::LOCAL_FOLD, readAutomationUpToPos);
 		reader.exitTag("waveFold");
+	}
+	else if (!strcmp(tagName, "oscAChar")) {
+		ENSURE_PARAM_MANAGER_EXISTS
+		patchedParams->readParam(reader, patchedParamsSummary, params::LOCAL_OSC_A_CHAR, readAutomationUpToPos);
+		reader.exitTag("oscAChar");
+	}
+	else if (!strcmp(tagName, "oscBChar")) {
+		ENSURE_PARAM_MANAGER_EXISTS
+		patchedParams->readParam(reader, patchedParamsSummary, params::LOCAL_OSC_B_CHAR, readAutomationUpToPos);
+		reader.exitTag("oscBChar");
+	}
+	else if (!strcmp(tagName, "noiseColorMod")) {
+		ENSURE_PARAM_MANAGER_EXISTS
+		patchedParams->readParam(reader, patchedParamsSummary, params::GLOBAL_NOISE_COLOR, readAutomationUpToPos);
+		reader.exitTag("noiseColorMod");
+	}
+	else if (!strcmp(tagName, "modFXOffsetMod")) {
+		ENSURE_PARAM_MANAGER_EXISTS
+		patchedParams->readParam(reader, patchedParamsSummary, params::GLOBAL_MOD_FX_OFFSET, readAutomationUpToPos);
+		reader.exitTag("modFXOffsetMod");
+	}
+	else if (!strcmp(tagName, "modFXFeedbackMod")) {
+		ENSURE_PARAM_MANAGER_EXISTS
+		patchedParams->readParam(reader, patchedParamsSummary, params::GLOBAL_MOD_FX_FEEDBACK, readAutomationUpToPos);
+		reader.exitTag("modFXFeedbackMod");
+	}
+	else if (!strcmp(tagName, "busFoldMod")) {
+		ENSURE_PARAM_MANAGER_EXISTS
+		patchedParams->readParam(reader, patchedParamsSummary, params::GLOBAL_BUS_FOLD, readAutomationUpToPos);
+		reader.exitTag("busFoldMod");
 	}
 	else if (!strcmp(tagName, "midiOutput")) {
 		reader.match('{');
@@ -3857,6 +3893,30 @@ bool Sound::readParamTagFromFile(Deserializer& reader, char const* tagName, Para
 		patchedParams->readParam(reader, patchedParamsSummary, params::LOCAL_FOLD, readAutomationUpToPos);
 		reader.exitTag("waveFold");
 	}
+	else if (!strcmp(tagName, "oscAChar")) {
+		patchedParams->readParam(reader, patchedParamsSummary, params::LOCAL_OSC_A_CHAR, readAutomationUpToPos);
+		reader.exitTag("oscAChar");
+	}
+	else if (!strcmp(tagName, "oscBChar")) {
+		patchedParams->readParam(reader, patchedParamsSummary, params::LOCAL_OSC_B_CHAR, readAutomationUpToPos);
+		reader.exitTag("oscBChar");
+	}
+	else if (!strcmp(tagName, "noiseColorMod")) {
+		patchedParams->readParam(reader, patchedParamsSummary, params::GLOBAL_NOISE_COLOR, readAutomationUpToPos);
+		reader.exitTag("noiseColorMod");
+	}
+	else if (!strcmp(tagName, "modFXOffsetMod")) {
+		patchedParams->readParam(reader, patchedParamsSummary, params::GLOBAL_MOD_FX_OFFSET, readAutomationUpToPos);
+		reader.exitTag("modFXOffsetMod");
+	}
+	else if (!strcmp(tagName, "modFXFeedbackMod")) {
+		patchedParams->readParam(reader, patchedParamsSummary, params::GLOBAL_MOD_FX_FEEDBACK, readAutomationUpToPos);
+		reader.exitTag("modFXFeedbackMod");
+	}
+	else if (!strcmp(tagName, "busFoldMod")) {
+		patchedParams->readParam(reader, patchedParamsSummary, params::GLOBAL_BUS_FOLD, readAutomationUpToPos);
+		reader.exitTag("busFoldMod");
+	}
 
 	else if (!strcmp(tagName, "envelope1")) {
 		reader.match('{');
@@ -4134,6 +4194,12 @@ void Sound::writeParamsToFile(Serializer& writer, ParamManager* paramManager, bo
 	patchedParams->writeParamAsAttribute(writer, "hpfMorph", params::LOCAL_HPF_MORPH, writeAutomation);
 
 	patchedParams->writeParamAsAttribute(writer, "waveFold", params::LOCAL_FOLD, writeAutomation);
+	patchedParams->writeParamAsAttribute(writer, "oscAChar", params::LOCAL_OSC_A_CHAR, writeAutomation);
+	patchedParams->writeParamAsAttribute(writer, "oscBChar", params::LOCAL_OSC_B_CHAR, writeAutomation);
+	patchedParams->writeParamAsAttribute(writer, "noiseColorMod", params::GLOBAL_NOISE_COLOR, writeAutomation);
+	patchedParams->writeParamAsAttribute(writer, "modFXOffsetMod", params::GLOBAL_MOD_FX_OFFSET, writeAutomation);
+	patchedParams->writeParamAsAttribute(writer, "modFXFeedbackMod", params::GLOBAL_MOD_FX_FEEDBACK, writeAutomation);
+	patchedParams->writeParamAsAttribute(writer, "busFoldMod", params::GLOBAL_BUS_FOLD, writeAutomation);
 
 	writer.writeOpeningTagEnd();
 

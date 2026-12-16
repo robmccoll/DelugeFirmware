@@ -31,13 +31,17 @@ Oscillator::renderOsc(OscType type, int32_t amplitude, int32_t* bufferStart, int
                       uint32_t resetterPhaseIncrement, uint32_t retriggerPhase, int32_t waveIndexIncrement,
                       int sourceWaveIndexLastTime, WaveTable* waveTable,
                       uint32_t* extraPhases, KarplusState* karplusState, ModalState* modalState,
-                      GranularState* granularState) {
+                      GranularState* granularState, int32_t oscChar) {
 
 	// We save a decent bit of processing power by grabbing a local copy of the phase to work with, and just
 	// incrementing the startPhase once
 	uint32_t phase = *startPhase;
 	*startPhase += phaseIncrement * numSamples;
 
+	if (oscChar != 0) {
+		int64_t pwMod = static_cast<int64_t>(static_cast<int32_t>(pulseWidth)) + static_cast<int64_t>(oscChar);
+		pulseWidth = static_cast<uint32_t>(static_cast<int32_t>(std::clamp<int64_t>(pwMod, -2147483648LL, 2147483647LL)));
+	}
 	if (type == OscType::KARPLUS_STRONG) {
 		renderKarplusStrong(karplusState, amplitude, bufferStart, numSamples, phaseIncrement, pulseWidth,
 		                    sourceWaveIndexLastTime, applyAmplitude, amplitudeIncrement);

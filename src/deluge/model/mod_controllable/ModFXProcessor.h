@@ -129,9 +129,13 @@ public:
 	float vinylToneLpL{0.0f};
 	float vinylToneLpR{0.0f};
 	uint32_t fxRng{0x12345678u};
+	int32_t curModFXOffsetMod{0};
+	int32_t curModFXFeedbackMod{0};
+	int32_t getEffOffset(UnpatchedParamSet* unpatchedParams) const;
+	int32_t getEffFeedback(UnpatchedParamSet* unpatchedParams) const;
 
 	void processModFX(std::span<StereoSample> buffer, const ModFXType& modFXType, int32_t modFXRate, int32_t modFXDepth,
-	                  int32_t* postFXVolume, UnpatchedParamSet* unpatchedParams, bool anySoundComingIn);
+	                  int32_t* postFXVolume, UnpatchedParamSet* unpatchedParams, bool anySoundComingIn, int32_t modFXOffsetMod = 0, int32_t modFXFeedbackMod = 0);
 	void resetMemory();
 	void setupBuffer();
 	void disableBuffer();

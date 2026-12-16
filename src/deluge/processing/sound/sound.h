@@ -92,7 +92,12 @@ public:
 	    paramFinalValues{};
 	std::array<int32_t, util::to_underlying(kFirstLocalSource)> globalSourceValues{};
 
-	uint32_t sourcesChanged{}; // Applies from first source up to FIRST_UNCHANGEABLE_SOURCE
+	uint32_t sourcesChanged{};
+	uint8_t voiceCounter{0};
+	uint8_t arpStepCounter{0};
+	int32_t getGlobalModParam(int32_t paramId) const override {
+		return paramFinalValues[paramId - deluge::modulation::params::FIRST_GLOBAL];
+	} // Applies from first source up to FIRST_UNCHANGEABLE_SOURCE
 
 	LFO globalLFO1;
 	LFO globalLFO3;

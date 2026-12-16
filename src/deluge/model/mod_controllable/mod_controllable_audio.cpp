@@ -180,7 +180,9 @@ void ModControllableAudio::processFX(std::span<StereoSample> buffer, ModFXType m
 		               reverbSendAmount);
 	}
 	else {
-		modfx.processModFX(buffer, modFXType, modFXRate, modFXDepth, postFXVolume, unpatchedParams, anySoundComingIn);
+		int32_t modOff = getGlobalModParam(params::GLOBAL_MOD_FX_OFFSET);
+		int32_t modFbk = getGlobalModParam(params::GLOBAL_MOD_FX_FEEDBACK);
+		modfx.processModFX(buffer, modFXType, modFXRate, modFXDepth, postFXVolume, unpatchedParams, anySoundComingIn, modOff, modFbk);
 	}
 
 	// EQ -------------------------------------------------------------------------------------
@@ -297,7 +299,9 @@ bool ModControllableAudio::isSRREnabled(ParamManager* paramManager) {
 
 void ModControllableAudio::processSRRAndBitcrushing(std::span<StereoSample> buffer, int32_t* postFXVolume,
                                                     ParamManager* paramManager) {
-	q31_t busFold = paramManager->getUnpatchedParamSet()->getValue(params::UNPATCHED_BUS_FOLD);
+	int64_t busFoldSum = static_cast<int64_t>(paramManager->getUnpatchedParamSet()->getValue(params::UNPATCHED_BUS_FOLD))
+	                     + static_cast<int64_t>(getGlobalModParam(params::GLOBAL_BUS_FOLD));
+	q31_t busFold = static_cast<q31_t>(std::clamp<int64_t>(busFoldSum, -2147483648LL, 2147483647LL));
 	if (busFold > -2147482624) {
 		q31_t foldAmount = (busFold >> 1) + 1073741824;
 		if (foldAmount > 0) {

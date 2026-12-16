@@ -112,6 +112,7 @@ public:
 
 	// Mod FX
 	NoiseMode noiseMode_{NoiseMode::STANDARD};
+	virtual int32_t getGlobalModParam(int32_t /*paramId*/) const { return 0; }
 	ModFXType modFXType_;
 	ModFXProcessor modfx{};
 	RMSFeedbackCompressor compressor;

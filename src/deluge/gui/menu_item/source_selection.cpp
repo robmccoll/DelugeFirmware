@@ -44,6 +44,11 @@ const PatchSource sourceMenuContents[] = {
     PatchSource::X,
     PatchSource::Y,
     PatchSource::AFTERTOUCH,
+    PatchSource::VOICE_INDEX,
+    PatchSource::ARP_STEP,
+    PatchSource::ENV_FOLLOWER,
+    PatchSource::STEP_RANDOM,
+    PatchSource::OSC_A_AUDIO,
 };
 
 // We're assuming all patch sources are here -- and nothing else. Let's make sure.
@@ -172,6 +177,16 @@ void SourceSelection::drawValue() {
 	case PatchSource::Y:
 		text = STRING_FOR_PATCH_SOURCE_Y;
 		break;
+
+	case PatchSource::VOICE_INDEX:
+	case PatchSource::ARP_STEP:
+	case PatchSource::ENV_FOLLOWER:
+	case PatchSource::STEP_RANDOM:
+	case PatchSource::OSC_A_AUDIO: {
+		uint8_t drawDot = shouldDrawDotOnValue();
+		display->setText(sourceToStringShort(s), false, drawDot);
+		return;
+	}
 
 	// explicit fallthrough cases
 	case PatchSource::NOT_AVAILABLE:

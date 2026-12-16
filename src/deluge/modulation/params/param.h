@@ -89,6 +89,8 @@ enum Local : ParamType {
 	LOCAL_ENV_3_SUSTAIN,
 	LOCAL_LPF_MORPH,
 	LOCAL_HPF_MORPH,
+	LOCAL_OSC_A_CHAR,
+	LOCAL_OSC_B_CHAR,
 
 	// Local hybrid params begin
 	FIRST_LOCAL__HYBRID,
@@ -139,6 +141,10 @@ enum Global : ParamType {
 	// Global non-volume params begin
 	FIRST_GLOBAL_NON_VOLUME,
 	GLOBAL_DELAY_FEEDBACK = FIRST_GLOBAL_NON_VOLUME,
+	GLOBAL_NOISE_COLOR,
+	GLOBAL_MOD_FX_OFFSET,
+	GLOBAL_MOD_FX_FEEDBACK,
+	GLOBAL_BUS_FOLD,
 
 	// Global hybrid params begin
 

@@ -161,6 +161,14 @@ bool Voice::noteOn(ModelStackWithSoundFlags* modelStack, int32_t newNoteCodeBefo
 
 	// "Random" source
 	sourceValues[util::to_underlying(PatchSource::RANDOM)] = getNoise();
+	sourceValues[util::to_underlying(PatchSource::VOICE_INDEX)] = ((static_cast<int32_t>(sound.voiceCounter++ & 7) * 2) - 7) * 306783378;
+	sourceValues[util::to_underlying(PatchSource::ARP_STEP)] = ((static_cast<int32_t>(((sound.getArp() && sound.getArp()->hasAnyInputNotesActive()) ? sound.arpStepCounter++ : 0) & 7) * 2) - 7) * 306783378;
+	sourceValues[util::to_underlying(PatchSource::STEP_RANDOM)] = getNoise();
+	sourceValues[util::to_underlying(PatchSource::ENV_FOLLOWER)] = 0;
+	sourceValues[util::to_underlying(PatchSource::OSC_A_AUDIO)] = 0;
+	envFollowerState = 0;
+	oscALastSample = 0;
+	pendingModSourcesChanged = 0;
 
 	for (int32_t m = 0; m < kNumExpressionDimensions; m++) {
 		localExpressionSourceValuesBeforeSmoothing[m] = mpeValues[m] << 16;
@@ -768,8 +776,13 @@ uint32_t Voice::getLocalLFOPhaseIncrement(LFO_ID lfoId, deluge::modulation::para
 		// for every sample.
 		sourceValues[util::to_underlying(PatchSource::LFO_LOCAL_1)] = lfo2.render(
 		    numSamples, sound.lfoConfig[LFO2_ID], getLocalLFOPhaseIncrement(LFO2_ID, params::LOCAL_LFO_LOCAL_FREQ_1));
-		uint32_t anyChange = (old != sourceValues[util::to_underlying(PatchSource::LFO_LOCAL_1)]);
+		int32_t newLfo2 = sourceValues[util::to_underlying(PatchSource::LFO_LOCAL_1)];
+		uint32_t anyChange = (old != newLfo2);
 		sourcesChanged |= anyChange << util::to_underlying(PatchSource::LFO_LOCAL_1);
+		if (old < 0 && newLfo2 >= 0) {
+			sourceValues[util::to_underlying(PatchSource::STEP_RANDOM)] = getNoise();
+			sourcesChanged |= (1u << util::to_underlying(PatchSource::STEP_RANDOM));
+		}
 	}
 	if (paramManager->getPatchCableSet()->sourcesPatchedToAnything[GLOBALITY_LOCAL]
 	    & (1 << util::to_underlying(PatchSource::LFO_LOCAL_2))) {
@@ -808,6 +821,8 @@ uint32_t Voice::getLocalLFOPhaseIncrement(LFO_ID lfoId, deluge::modulation::para
 	}
 
 	sourcesChanged |= expressionSourcesFinalValueChanged.to_ulong() << util::to_underlying(PatchSource::X);
+	sourcesChanged |= pendingModSourcesChanged;
+	pendingModSourcesChanged = 0;
 
 	expressionSourcesFinalValueChanged.reset();
 
@@ -998,6 +1013,14 @@ skipAutoRelease: {}
 
 	// Prepare the filters
 	// Checking if filters should run now happens within the filterset
+	if (paramManager->getPatchCableSet()->sourcesPatchedToAnything[GLOBALITY_LOCAL]
+	    & ((1u << util::to_underlying(PatchSource::ENV_FOLLOWER)) | (1u << util::to_underlying(PatchSource::OSC_A_AUDIO)))) {
+		int32_t peak = std::abs(overallOscAmplitude);
+		envFollowerState += (peak - envFollowerState) >> 2;
+		sourceValues[util::to_underlying(PatchSource::ENV_FOLLOWER)] = envFollowerState;
+		sourceValues[util::to_underlying(PatchSource::OSC_A_AUDIO)] = oscALastSample;
+		pendingModSourcesChanged |= (1u << util::to_underlying(PatchSource::ENV_FOLLOWER)) | (1u << util::to_underlying(PatchSource::OSC_A_AUDIO));
+	}
 	FilterMode lpfMode = doLPF ? sound.lpfMode : FilterMode::OFF;
 	FilterMode hpfMode = doHPF ? sound.hpfMode : FilterMode::OFF;
 	filterGain = filterSet.setConfig(
@@ -1150,7 +1173,9 @@ skipAutoRelease: {}
 		// Perform the same limiting that we do above for the oscillators
 		int32_t noiseAmplitude = std::min(n, (int32_t)268435455) >> 2;
 
-		int32_t noiseColorParam = paramManager->getUnpatchedParamSet()->getValue(params::UNPATCHED_NOISE_COLOR);
+		int64_t noiseColorSum = static_cast<int64_t>(paramManager->getUnpatchedParamSet()->getValue(params::UNPATCHED_NOISE_COLOR))
+		                        + static_cast<int64_t>(sound.paramFinalValues[params::GLOBAL_NOISE_COLOR - params::FIRST_GLOBAL]);
+		int32_t noiseColorParam = static_cast<int32_t>(std::clamp<int64_t>(noiseColorSum, -2147483648LL, 2147483647LL));
 		int32_t* __restrict__ thisSample = oscBuffer;
 		if (sound.noiseMode_ == NoiseMode::LFSR_15BIT || sound.noiseMode_ == NoiseMode::LFSR_7BIT) {
 			float color = static_cast<float>(noiseColorParam) / 2147483648.0f;
@@ -1420,7 +1445,11 @@ cantBeDoingOscSyncForFirstOsc:
 					    doingOscSyncThisOscillator, oscSyncPos[u], phaseIncrements[0], sound.oscRetriggerPhase[s],
 					    sourceWaveIndexIncrements[s], sourceWaveIndexesLastTime[s], waveTable,
 					    unisonParts[u].sources[s].extraPhases, unisonParts[u].sources[s].karplusState,
-					    unisonParts[u].sources[s].modalState, unisonParts[u].sources[s].granularState);
+					    unisonParts[u].sources[s].modalState, unisonParts[u].sources[s].granularState,
+					    paramFinalValues[params::LOCAL_OSC_A_CHAR + s]);
+					if (s == 0 && u == 0 && numSamples > 0) {
+						oscALastSample = spareRenderingBuffer[s + 2][numSamples - 1];
+					}
 
 					// Sine and triangle waves come out bigger in fixed-amplitude rendering (for arbitrary reasons), so
 					// we need to compensate

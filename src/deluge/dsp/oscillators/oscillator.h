@@ -32,7 +32,7 @@ public:
 	                      uint32_t resetterPhaseIncrement, uint32_t retriggerPhase, int32_t waveIndexIncrement,
 	                      int sourceWaveIndexLastTime, WaveTable* waveTable,
 	                      uint32_t* extraPhases = nullptr, KarplusState* karplusState = nullptr,
-	                      ModalState* modalState = nullptr, GranularState* granularState = nullptr);
+	                      ModalState* modalState = nullptr, GranularState* granularState = nullptr, int32_t oscChar = 0);
 };
 
 } // namespace deluge::dsp

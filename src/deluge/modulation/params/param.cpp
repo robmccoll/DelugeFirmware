@@ -132,6 +132,8 @@ char const* getPatchedParamShortName(ParamType type) {
 	    [LOCAL_ENV_3_SUSTAIN]            = "Env4 sus",
 	    [LOCAL_LPF_MORPH]                = "LPF Morph",
 	    [LOCAL_HPF_MORPH]                = "HPF Morph",
+	    [LOCAL_OSC_A_CHAR]               = "Osc1 Char",
+	    [LOCAL_OSC_B_CHAR]               = "Osc2 Char",
 	    [LOCAL_OSC_A_PHASE_WIDTH]        = "Osc1 PW",
 	    [LOCAL_OSC_B_PHASE_WIDTH]        = "Osc2 PW",
 	    [LOCAL_OSC_A_WAVE_INDEX]         = "Osc1 wave",
@@ -163,6 +165,10 @@ char const* getPatchedParamShortName(ParamType type) {
 	    [GLOBAL_REVERB_AMOUNT]           = "Reverb amt",
 	    [GLOBAL_MOD_FX_DEPTH]            = "ModFXdepth",
 	    [GLOBAL_DELAY_FEEDBACK]          = "Delay feed",
+	    [GLOBAL_NOISE_COLOR]             = "NoiseColMd",
+	    [GLOBAL_MOD_FX_OFFSET]           = "ModFXOffMd",
+	    [GLOBAL_MOD_FX_FEEDBACK]         = "ModFXFbkMd",
+	    [GLOBAL_BUS_FOLD]                = "BusFoldMd",
 	    [GLOBAL_DELAY_RATE]              = "Delay rate",
 	    [GLOBAL_MOD_FX_RATE]             = "ModFX rate",
 	    [GLOBAL_LFO_FREQ_1]                = "LFO1 rate",
@@ -221,6 +227,8 @@ char const* getPatchedParamDisplayName(int32_t p) {
 	    [LOCAL_ENV_3_SUSTAIN] = STRING_FOR_PARAM_LOCAL_ENV_3_SUSTAIN,
 	    [LOCAL_LPF_MORPH] = STRING_FOR_PARAM_LOCAL_LPF_MORPH,
 	    [LOCAL_HPF_MORPH] = STRING_FOR_PARAM_LOCAL_HPF_MORPH,
+	    [LOCAL_OSC_A_CHAR] = STRING_FOR_PARAM_LOCAL_OSC_A_WAVE_INDEX,
+	    [LOCAL_OSC_B_CHAR] = STRING_FOR_PARAM_LOCAL_OSC_B_WAVE_INDEX,
 	    [LOCAL_OSC_A_PHASE_WIDTH] = STRING_FOR_PARAM_LOCAL_OSC_A_PHASE_WIDTH,
 	    [LOCAL_OSC_B_PHASE_WIDTH] = STRING_FOR_PARAM_LOCAL_OSC_B_PHASE_WIDTH,
 	    [LOCAL_OSC_A_WAVE_INDEX] = STRING_FOR_PARAM_LOCAL_OSC_A_WAVE_INDEX,
@@ -252,6 +260,10 @@ char const* getPatchedParamDisplayName(int32_t p) {
 	    [GLOBAL_REVERB_AMOUNT] = STRING_FOR_PARAM_GLOBAL_REVERB_AMOUNT,
 	    [GLOBAL_MOD_FX_DEPTH] = STRING_FOR_PARAM_GLOBAL_MOD_FX_DEPTH,
 	    [GLOBAL_DELAY_FEEDBACK] = STRING_FOR_PARAM_GLOBAL_DELAY_FEEDBACK,
+	    [GLOBAL_NOISE_COLOR] = STRING_FOR_NOISE_COLOR,
+	    [GLOBAL_MOD_FX_OFFSET] = STRING_FOR_PARAM_GLOBAL_MOD_FX_DEPTH,
+	    [GLOBAL_MOD_FX_FEEDBACK] = STRING_FOR_PARAM_GLOBAL_MOD_FX_DEPTH,
+	    [GLOBAL_BUS_FOLD] = STRING_FOR_WAVEFOLDER,
 	    [GLOBAL_DELAY_RATE] = STRING_FOR_PARAM_GLOBAL_DELAY_RATE,
 	    [GLOBAL_MOD_FX_RATE] = STRING_FOR_PARAM_GLOBAL_MOD_FX_RATE,
 	    [GLOBAL_LFO_FREQ_1] = STRING_FOR_PARAM_GLOBAL_LFO_FREQ_1,
@@ -259,6 +271,24 @@ char const* getPatchedParamDisplayName(int32_t p) {
 	    [GLOBAL_ARP_RATE] = STRING_FOR_PARAM_GLOBAL_ARP_RATE,
 	};
 
+	if (p == LOCAL_OSC_A_CHAR) {
+		return "Osc 1 char";
+	}
+	if (p == LOCAL_OSC_B_CHAR) {
+		return "Osc 2 char";
+	}
+	if (p == GLOBAL_NOISE_COLOR) {
+		return "Noise col mod";
+	}
+	if (p == GLOBAL_MOD_FX_OFFSET) {
+		return "ModFX off mod";
+	}
+	if (p == GLOBAL_MOD_FX_FEEDBACK) {
+		return "ModFX fbk mod";
+	}
+	if (p == GLOBAL_BUS_FOLD) {
+		return "Bus fold mod";
+	}
 	if (p < GLOBAL_NONE) {
 		// These can basically be 13 chars long, or 14 if the last one is a dot.
 		return l10n::get(NAMES[p]);
@@ -613,6 +643,18 @@ constexpr char const* paramNameForFileConst(Kind const kind, ParamType const par
 		case GLOBAL_DELAY_FEEDBACK:
 			return "delayFeedback";
 
+		case GLOBAL_NOISE_COLOR:
+			return "noiseColorMod";
+
+		case GLOBAL_MOD_FX_OFFSET:
+			return "modFXOffsetMod";
+
+		case GLOBAL_MOD_FX_FEEDBACK:
+			return "modFXFeedbackMod";
+
+		case GLOBAL_BUS_FOLD:
+			return "busFoldMod";
+
 		case GLOBAL_REVERB_AMOUNT:
 			return "reverbAmount";
 
@@ -755,6 +797,12 @@ constexpr char const* paramNameForFileConst(Kind const kind, ParamType const par
 
 		case LOCAL_FOLD:
 			return "waveFold";
+
+		case LOCAL_OSC_A_CHAR:
+			return "oscAChar";
+
+		case LOCAL_OSC_B_CHAR:
+			return "oscBChar";
 
 		case LOCAL_LAST:
 		    // Intentionally not handled

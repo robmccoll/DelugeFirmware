@@ -313,6 +313,21 @@ char const* sourceToString(PatchSource source) {
 	case PatchSource::Y:
 		return "y";
 
+	case PatchSource::VOICE_INDEX:
+		return "voiceIndex";
+
+	case PatchSource::ARP_STEP:
+		return "arpStep";
+
+	case PatchSource::ENV_FOLLOWER:
+		return "envFollower";
+
+	case PatchSource::STEP_RANDOM:
+		return "stepRandom";
+
+	case PatchSource::OSC_A_AUDIO:
+		return "oscAAudio";
+
 	default:
 		return "none";
 	}
@@ -367,6 +382,21 @@ char const* getSourceDisplayNameForOLED(PatchSource s) {
 
 	case PatchSource::Y:
 		return l10n::get(STRING_FOR_PATCH_SOURCE_Y);
+
+	case PatchSource::VOICE_INDEX:
+		return "Voice Idx";
+
+	case PatchSource::ARP_STEP:
+		return "Arp Step";
+
+	case PatchSource::ENV_FOLLOWER:
+		return "Env Follow";
+
+	case PatchSource::STEP_RANDOM:
+		return "S&H Rand";
+
+	case PatchSource::OSC_A_AUDIO:
+		return "Osc A Out";
 
 	default:
 		return "none";
@@ -430,6 +460,21 @@ char const* sourceToStringShort(PatchSource source) {
 
 	case PatchSource::Y:
 		return "mpeY";
+
+	case PatchSource::VOICE_INDEX:
+		return "vind";
+
+	case PatchSource::ARP_STEP:
+		return "arps";
+
+	case PatchSource::ENV_FOLLOWER:
+		return "envf";
+
+	case PatchSource::STEP_RANDOM:
+		return "shrd";
+
+	case PatchSource::OSC_A_AUDIO:
+		return "osca";
 
 	default:
 		return "----";

@@ -50,9 +50,19 @@ inline float rateToHz(int32_t modFXRate, float minHz, float maxHz) {
 } // namespace
 
 /// NOT GRAIN! - this only does the comb filter based mod fx
+int32_t ModFXProcessor::getEffOffset(UnpatchedParamSet* unpatchedParams) const {
+	int64_t v = static_cast<int64_t>(unpatchedParams->getValue(deluge::modulation::params::UNPATCHED_MOD_FX_OFFSET)) + curModFXOffsetMod;
+	return static_cast<int32_t>(std::clamp<int64_t>(v, -2147483648LL, 2147483647LL));
+}
+int32_t ModFXProcessor::getEffFeedback(UnpatchedParamSet* unpatchedParams) const {
+	int64_t v = static_cast<int64_t>(unpatchedParams->getValue(deluge::modulation::params::UNPATCHED_MOD_FX_FEEDBACK)) + curModFXFeedbackMod;
+	return static_cast<int32_t>(std::clamp<int64_t>(v, -2147483648LL, 2147483647LL));
+}
 void ModFXProcessor::processModFX(std::span<StereoSample> buffer, const ModFXType& modFXType, int32_t modFXRate,
                                   int32_t modFXDepth, int32_t* postFXVolume, UnpatchedParamSet* unpatchedParams,
-                                  bool anySoundComingIn) {
+                                  bool anySoundComingIn, int32_t modFXOffsetMod, int32_t modFXFeedbackMod) {
+	curModFXOffsetMod = modFXOffsetMod;
+	curModFXFeedbackMod = modFXFeedbackMod;
 	// if nothing rendered into the clip then we can just return
 	if (anySoundComingIn == false)
 		return;
@@ -144,7 +154,7 @@ void ModFXProcessor::setupChorus(const ModFXType& modFXType, int32_t modFXDepth,
                                  int32_t& modFXDelayOffset, int32_t& thisModFXDelayDepth) const {
 	modFXDelayOffset = multiply_32x32_rshift32(
 	    kModFXMaxDelay,
-	    (unpatchedParams->getValue(deluge::modulation::params::UNPATCHED_MOD_FX_OFFSET) >> 1) + 1073741824);
+	    (getEffOffset(unpatchedParams) >> 1) + 1073741824);
 	thisModFXDelayDepth = multiply_32x32_rshift32(modFXDelayOffset, modFXDepth) << 2;
 	if (modFXType == ModFXType::DIMENSION) {
 		modFXLFOWaveType = LFOType::TRIANGLE;
@@ -159,7 +169,7 @@ void ModFXProcessor::setupModFXWFeedback(const ModFXType& modFXType, int32_t mod
                                          UnpatchedParamSet* unpatchedParams, LFOType& modFXLFOWaveType,
                                          int32_t& modFXDelayOffset, int32_t& thisModFXDelayDepth,
                                          int32_t& feedback) const {
-	int32_t a = unpatchedParams->getValue(deluge::modulation::params::UNPATCHED_MOD_FX_FEEDBACK) >> 1;
+	int32_t a = getEffFeedback(unpatchedParams) >> 1;
 	int32_t b = 2147483647 - ((a + 1073741824) >> 2) * 3;
 	int32_t c = multiply_32x32_rshift32(b, b);
 	int32_t d = multiply_32x32_rshift32(b, c);
@@ -185,7 +195,7 @@ void ModFXProcessor::setupModFXWFeedback(const ModFXType& modFXType, int32_t mod
 		*postFXVolume <<= 1;
 		modFXDelayOffset = kFlangerOffset;
 		modFXDelayOffset += multiply_32x32_rshift32(
-		    kFlangerOffset, (unpatchedParams->getValue(deluge::modulation::params::UNPATCHED_MOD_FX_OFFSET)));
+		    kFlangerOffset, (getEffOffset(unpatchedParams)));
 		thisModFXDelayDepth = multiply_32x32_rshift32(modFXDelayOffset, modFXDepth) << 1;
 		modFXLFOWaveType = LFOType::WARBLER;
 	}
@@ -341,14 +351,14 @@ void ModFXProcessor::processTape(std::span<StereoSample> buffer, int32_t modFXRa
 	float flutterInc = kTwoPi * flutterHz / static_cast<float>(kSampleRate);
 
 	// Feedback param -> asymmetric tape saturation drive (1.0x .. 5.5x)
-	float satParam = unpatchedToUnit(unpatchedParams->getValue(deluge::modulation::params::UNPATCHED_MOD_FX_FEEDBACK));
+	float satParam = unpatchedToUnit(getEffFeedback(unpatchedParams));
 	float drive = 1.0f + satParam * 4.5f;
 	float bias = 0.08f + satParam * 0.22f; // asymmetry for 2nd-harmonic tape warmth
 	float biasOffset = fastTanh(bias);
 	float invDriveNorm = 1.0f / std::max(0.5f, fastTanh(drive * 0.85f));
 
 	// Offset param -> tape tone / HF damping + bias-coupled roll-off from saturation drive
-	float toneParam = unpatchedToUnit(unpatchedParams->getValue(deluge::modulation::params::UNPATCHED_MOD_FX_OFFSET));
+	float toneParam = unpatchedToUnit(getEffOffset(unpatchedParams));
 	float cutoffHz = 16000.0f * std::pow(0.125f, toneParam) * (1.0f - satParam * 0.42f);
 	float lpCoeff = 1.0f - std::exp(-kTwoPi * std::max(800.0f, cutoffHz) / static_cast<float>(kSampleRate));
 	// Head-bump (~75 Hz shelf) & subsonic DC-block (~22 Hz)
@@ -441,9 +451,9 @@ void ModFXProcessor::processVinyl(std::span<StereoSample> buffer, int32_t modFXR
 	float warpHz = rateToHz(modFXRate, 0.45f, 1.8f);
 	float warpInc = kTwoPi * warpHz / static_cast<float>(kSampleRate);
 	// Feedback -> Hiss / surface noise level
-	float hissLevel = unpatchedToUnit(unpatchedParams->getValue(deluge::modulation::params::UNPATCHED_MOD_FX_FEEDBACK));
+	float hissLevel = unpatchedToUnit(getEffFeedback(unpatchedParams));
 	// Offset -> Warp depth & wear (HF roll-off)
-	float wearParam = unpatchedToUnit(unpatchedParams->getValue(deluge::modulation::params::UNPATCHED_MOD_FX_OFFSET));
+	float wearParam = unpatchedToUnit(getEffOffset(unpatchedParams));
 
 	float warpExcursion = wearParam * 45.0f;
 	float toneCutoffHz = 17500.0f * std::pow(0.16f, wearParam);
@@ -546,9 +556,9 @@ void ModFXProcessor::processWidener(std::span<StereoSample> buffer, int32_t modF
 	float width = std::clamp(static_cast<float>(modFXDepth) / static_cast<float>(ONE_Q31), 0.0f, 1.0f);
 	float lfoHz = rateToHz(modFXRate, 0.15f, 1.5f);
 	float lfoInc = kTwoPi * lfoHz / static_cast<float>(kSampleRate);
-	float delayParam = unpatchedToUnit(unpatchedParams->getValue(deluge::modulation::params::UNPATCHED_MOD_FX_FEEDBACK));
+	float delayParam = unpatchedToUnit(getEffFeedback(unpatchedParams));
 	float baseDelay = 22.0f + delayParam * 770.0f;
-	float xoverParam = unpatchedToUnit(unpatchedParams->getValue(deluge::modulation::params::UNPATCHED_MOD_FX_OFFSET));
+	float xoverParam = unpatchedToUnit(getEffOffset(unpatchedParams));
 	float xoverHz = 80.0f + xoverParam * 220.0f;
 	float xoverCoeff = 1.0f - std::exp(-kTwoPi * xoverHz / static_cast<float>(kSampleRate));
 
@@ -601,10 +611,10 @@ void ModFXProcessor::processAutoWah(std::span<StereoSample> buffer, int32_t modF
 	float attCoeff = 0.008f + speed * 0.045f;
 	float relCoeff = 0.0005f + speed * 0.0045f;
 	// Feedback -> resonance (Q)
-	float resParam = unpatchedToUnit(unpatchedParams->getValue(deluge::modulation::params::UNPATCHED_MOD_FX_FEEDBACK));
+	float resParam = unpatchedToUnit(getEffFeedback(unpatchedParams));
 	float damp = 0.65f - resParam * 0.52f; // 0.65 (gentle) .. 0.13 (squelchy)
 	// Offset -> base center cutoff (160 Hz .. 2200 Hz)
-	float baseParam = unpatchedToUnit(unpatchedParams->getValue(deluge::modulation::params::UNPATCHED_MOD_FX_OFFSET));
+	float baseParam = unpatchedToUnit(getEffOffset(unpatchedParams));
 	float baseHz = 160.0f * std::pow(13.75f, baseParam);
 
 	for (StereoSample& sample : buffer) {
@@ -639,12 +649,12 @@ void ModFXProcessor::processTransient(std::span<StereoSample> buffer, int32_t mo
 	// Depth -> attack punch (+0..+12 dB equivalent)
 	float punch = std::clamp(static_cast<float>(modFXDepth) / static_cast<float>(ONE_Q31), 0.0f, 1.0f);
 	// Feedback -> sustain trim/boost (-0.8 .. +1.2)
-	float sustParam = unpatchedToUnit(unpatchedParams->getValue(deluge::modulation::params::UNPATCHED_MOD_FX_FEEDBACK));
+	float sustParam = unpatchedToUnit(getEffFeedback(unpatchedParams));
 	float sustainAmt = (sustParam - 0.5f) * 2.0f;
 	// Rate -> slow release speed
 	float relSpeed = rateToHz(modFXRate, 0.0f, 1.0f);
 	// Offset -> detector sensitivity
-	float sensParam = unpatchedToUnit(unpatchedParams->getValue(deluge::modulation::params::UNPATCHED_MOD_FX_OFFSET));
+	float sensParam = unpatchedToUnit(getEffOffset(unpatchedParams));
 	float sensScale = 1.5f + sensParam * 5.0f;
 
 	constexpr float kFastAtt = 0.025f;
@@ -686,9 +696,9 @@ void ModFXProcessor::processLofiCrush(std::span<StereoSample> buffer, int32_t mo
 	float srrParam = rateToHz(modFXRate, 0.0f, 1.0f);
 	float stepRate = 1.0f - srrParam * 0.955f; // phase increment per sample in (0.045 .. 1.0]
 	// Feedback -> clock jitter amount
-	float jitterAmt = unpatchedToUnit(unpatchedParams->getValue(deluge::modulation::params::UNPATCHED_MOD_FX_FEEDBACK));
+	float jitterAmt = unpatchedToUnit(getEffFeedback(unpatchedParams));
 	// Offset -> SP-1200 / S950 analog pre/post warmth LP
-	float warmth = unpatchedToUnit(unpatchedParams->getValue(deluge::modulation::params::UNPATCHED_MOD_FX_OFFSET));
+	float warmth = unpatchedToUnit(getEffOffset(unpatchedParams));
 
 	float levels = std::pow(2.0f, 15.0f - crush * 11.5f); // ~32768 down to ~11 levels
 	float preCoeff = 1.0f - std::exp(-kTwoPi * (16000.0f - warmth * 11500.0f) / static_cast<float>(kSampleRate));
