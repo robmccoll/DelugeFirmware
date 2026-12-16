@@ -1,0 +1,296 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sound
+	firmwareVersion="1.3.0-dev"
+	earliestCompatibleFirmware="4.1.0-alpha"
+	polyphonic="poly"
+	voicePriority="1"
+	mode="subtractive"
+	lpfMode="12dB"
+	modFXType="widener">
+	<osc1
+		type="sample"
+		reversed="0"
+		timeStretchEnable="0">
+		<sampleRanges>
+			<sampleRange
+				rangeTopNote="32"
+				rangeTopVelocity="45"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_F1_soft.qoa"
+				transpose="31">
+				<zone
+					startSamplePos="0"
+					endSamplePos="126357" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="32"
+				rangeTopVelocity="90"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_F1_med.qoa"
+				transpose="31">
+				<zone
+					startSamplePos="0"
+					endSamplePos="171014" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="32"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_F1_loud.qoa"
+				transpose="31">
+				<zone
+					startSamplePos="0"
+					endSamplePos="161899" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="39"
+				rangeTopVelocity="45"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_C2_soft.qoa"
+				transpose="24">
+				<zone
+					startSamplePos="0"
+					endSamplePos="279374" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="39"
+				rangeTopVelocity="90"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_C2_med.qoa"
+				transpose="24">
+				<zone
+					startSamplePos="0"
+					endSamplePos="297221" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="39"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_C2_loud.qoa"
+				transpose="24">
+				<zone
+					startSamplePos="0"
+					endSamplePos="372478" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="45"
+				rangeTopVelocity="45"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_G2_soft.qoa"
+				transpose="17">
+				<zone
+					startSamplePos="0"
+					endSamplePos="279359" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="45"
+				rangeTopVelocity="90"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_G2_med.qoa"
+				transpose="17">
+				<zone
+					startSamplePos="0"
+					endSamplePos="251743" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="45"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_G2_loud.qoa"
+				transpose="17">
+				<zone
+					startSamplePos="0"
+					endSamplePos="309011" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="50"
+				rangeTopVelocity="45"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_B2_soft.qoa"
+				transpose="13">
+				<zone
+					startSamplePos="0"
+					endSamplePos="232613" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="50"
+				rangeTopVelocity="90"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_B2_med.qoa"
+				transpose="13">
+				<zone
+					startSamplePos="0"
+					endSamplePos="248687" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="50"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_B2_loud.qoa"
+				transpose="13">
+				<zone
+					startSamplePos="0"
+					endSamplePos="264018" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="56"
+				rangeTopVelocity="45"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_F3_soft.qoa"
+				transpose="7">
+				<zone
+					startSamplePos="0"
+					endSamplePos="241690" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="56"
+				rangeTopVelocity="90"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_F3_med.qoa"
+				transpose="7">
+				<zone
+					startSamplePos="0"
+					endSamplePos="229880" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="56"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_F3_loud.qoa"
+				transpose="7">
+				<zone
+					startSamplePos="0"
+					endSamplePos="264704" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="63"
+				rangeTopVelocity="45"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_C4_soft.qoa">
+				<zone
+					startSamplePos="0"
+					endSamplePos="151870" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="63"
+				rangeTopVelocity="90"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_C4_med.qoa">
+				<zone
+					startSamplePos="0"
+					endSamplePos="108836" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="63"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_C4_loud.qoa">
+				<zone
+					startSamplePos="0"
+					endSamplePos="169166" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="69"
+				rangeTopVelocity="45"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_G4_soft.qoa"
+				transpose="-7">
+				<zone
+					startSamplePos="0"
+					endSamplePos="142922" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="69"
+				rangeTopVelocity="90"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_G4_med.qoa"
+				transpose="-7">
+				<zone
+					startSamplePos="0"
+					endSamplePos="96395" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="69"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_G4_loud.qoa"
+				transpose="-7">
+				<zone
+					startSamplePos="0"
+					endSamplePos="133114" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="74"
+				rangeTopVelocity="45"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_B4_soft.qoa"
+				transpose="-11">
+				<zone
+					startSamplePos="0"
+					endSamplePos="81149" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="74"
+				rangeTopVelocity="90"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_B4_med.qoa"
+				transpose="-11">
+				<zone
+					startSamplePos="0"
+					endSamplePos="72012" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="74"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_B4_loud.qoa"
+				transpose="-11">
+				<zone
+					startSamplePos="0"
+					endSamplePos="115526" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="80"
+				rangeTopVelocity="45"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_F5_soft.qoa"
+				transpose="-17">
+				<zone
+					startSamplePos="0"
+					endSamplePos="0" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="80"
+				rangeTopVelocity="90"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_F5_med.qoa"
+				transpose="-17">
+				<zone
+					startSamplePos="0"
+					endSamplePos="94214" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="80"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_F5_loud.qoa"
+				transpose="-17">
+				<zone
+					startSamplePos="0"
+					endSamplePos="91696" />
+			</sampleRange>
+			<sampleRange
+				rangeTopVelocity="45"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_C6_soft.qoa"
+				transpose="-24">
+				<zone
+					startSamplePos="0"
+					endSamplePos="0" />
+			</sampleRange>
+			<sampleRange
+				rangeTopVelocity="90"
+				fileName="SAMPLES/VCSL_Marimba/Marimba_C6_med.qoa"
+				transpose="-24">
+				<zone
+					startSamplePos="0"
+					endSamplePos="75056" />
+			</sampleRange>
+			<sampleRange
+				fileName="SAMPLES/VCSL_Marimba/Marimba_C6_loud.qoa"
+				transpose="-24">
+				<zone
+					startSamplePos="0"
+					endSamplePos="78542" />
+			</sampleRange>
+		</sampleRanges>
+	</osc1>
+	<osc2 type="sine" transpose="0" cents="0" />
+	<defaultParams
+		arpeggiatorGate="0x00000000"
+		portamento="0x80000000"
+		compressorShape="0xC0000000"
+		oscAVolume="0x7FFFFFFF"
+		oscBVolume="0x80000000"
+		noiseVolume="0x80000000"
+		volume="0x50000000"
+		lpfFrequency="0x7FFFFFFF"
+		lpfResonance="0x80000000"
+		hpfFrequency="0x80000000"
+		hpfResonance="0x80000000"
+		modFXDepth="0x28000000"
+		reverbAmount="0xD8000000"
+		delayFeedback="0xB0000000">
+		<envelope1
+			attack="0x80000000"
+			decay="0x40000000"
+			sustain="0x40000000"
+			release="0x20000000" />
+		<patchCables>
+			<patchCable source="velocity" destination="volume" amount="0x30000000" />
+		</patchCables>
+	</defaultParams>
+</sound>
