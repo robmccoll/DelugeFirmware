@@ -1,0 +1,413 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sound
+	firmwareVersion="1.3.0-dev"
+	earliestCompatibleFirmware="4.1.0-alpha"
+	polyphonic="poly"
+	voicePriority="1"
+	mode="subtractive"
+	lpfMode="12dB"
+	modFXType="widener">
+	<osc1
+		type="sample"
+		reversed="0"
+		timeStretchEnable="0">
+		<sampleRanges>
+			<sampleRange
+				rangeTopNote="29"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_E1_f.qoa"
+				transpose="32">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="33"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_G1_f.qoa"
+				transpose="29">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="36"
+				rangeTopVelocity="88"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_B1_mf.qoa"
+				transpose="25">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="36"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_B1_f.qoa"
+				transpose="25">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="39"
+				rangeTopVelocity="88"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_D2_mf.qoa"
+				transpose="22">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="39"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_D2_f.qoa"
+				transpose="22">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="43"
+				rangeTopVelocity="88"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_F2_mf.qoa"
+				transpose="19">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="43"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_F2_f.qoa"
+				transpose="19">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="46"
+				rangeTopVelocity="88"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_A2_mf.qoa"
+				transpose="15">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="46"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_A2_f.qoa"
+				transpose="15">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="50"
+				rangeTopVelocity="88"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_C3_mf.qoa"
+				transpose="12">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="50"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_C3_f.qoa"
+				transpose="12">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="53"
+				rangeTopVelocity="88"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_E3_mf.qoa"
+				transpose="8">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="53"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_E3_f.qoa"
+				transpose="8">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="57"
+				rangeTopVelocity="88"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_G3_mf.qoa"
+				transpose="5">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="57"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_G3_f.qoa"
+				transpose="5">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="60"
+				rangeTopVelocity="88"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_B3_mf.qoa"
+				transpose="1">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="60"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_B3_f.qoa"
+				transpose="1">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="63"
+				rangeTopVelocity="88"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_D4_mf.qoa"
+				transpose="-2">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="63"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_D4_f.qoa"
+				transpose="-2">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="67"
+				rangeTopVelocity="88"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_F4_mf.qoa"
+				transpose="-5">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="67"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_F4_f.qoa"
+				transpose="-5">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="70"
+				rangeTopVelocity="88"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_A4_mf.qoa"
+				transpose="-9">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="70"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_A4_f.qoa"
+				transpose="-9">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="74"
+				rangeTopVelocity="88"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_C5_mf.qoa"
+				transpose="-12">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="74"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_C5_f.qoa"
+				transpose="-12">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="77"
+				rangeTopVelocity="88"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_E5_mf.qoa"
+				transpose="-16">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="77"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_E5_f.qoa"
+				transpose="-16">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="81"
+				rangeTopVelocity="88"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_G5_mf.qoa"
+				transpose="-19">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="81"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_G5_f.qoa"
+				transpose="-19">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="84"
+				rangeTopVelocity="88"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_B5_mf.qoa"
+				transpose="-23">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="84"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_B5_f.qoa"
+				transpose="-23">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="87"
+				rangeTopVelocity="88"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_D6_mf.qoa"
+				transpose="-26">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="87"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_D6_f.qoa"
+				transpose="-26">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="91"
+				rangeTopVelocity="88"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_F6_mf.qoa"
+				transpose="-29">
+				<zone
+					startSamplePos="0"
+					endSamplePos="101970" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="91"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_F6_f.qoa"
+				transpose="-29">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="94"
+				rangeTopVelocity="88"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_A6_mf.qoa"
+				transpose="-33">
+				<zone
+					startSamplePos="0"
+					endSamplePos="141120" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="94"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_A6_f.qoa"
+				transpose="-33">
+				<zone
+					startSamplePos="0"
+					endSamplePos="135035" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="96"
+				rangeTopVelocity="88"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_B6_mf.qoa"
+				transpose="-35">
+				<zone
+					startSamplePos="0"
+					endSamplePos="119878" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="96"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_B6_f.qoa"
+				transpose="-35">
+				<zone
+					startSamplePos="0"
+					endSamplePos="136749" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="99"
+				rangeTopVelocity="45"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_D7_p.qoa"
+				transpose="-38">
+				<zone
+					startSamplePos="0"
+					endSamplePos="48760" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="99"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_D7_f.qoa"
+				transpose="-38">
+				<zone
+					startSamplePos="0"
+					endSamplePos="123570" />
+			</sampleRange>
+			<sampleRange
+				rangeTopVelocity="45"
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_F7_p.qoa"
+				transpose="-41">
+				<zone
+					startSamplePos="0"
+					endSamplePos="56097" />
+			</sampleRange>
+			<sampleRange
+				fileName="SAMPLES/VCSL_Harp/VCSL_Harp_F7_f.qoa"
+				transpose="-41">
+				<zone
+					startSamplePos="0"
+					endSamplePos="81474" />
+			</sampleRange>
+		</sampleRanges>
+	</osc1>
+	<osc2 type="sine" transpose="0" cents="0" />
+	<defaultParams
+		arpeggiatorGate="0x00000000"
+		portamento="0x80000000"
+		compressorShape="0xC0000000"
+		oscAVolume="0x7FFFFFFF"
+		oscBVolume="0x80000000"
+		noiseVolume="0x80000000"
+		volume="0x50000000"
+		lpfFrequency="0x7FFFFFFF"
+		lpfResonance="0x80000000"
+		hpfFrequency="0x80000000"
+		hpfResonance="0x80000000"
+		modFXDepth="0x20000000"
+		reverbAmount="0xD8000000"
+		delayFeedback="0xA0000000">
+		<envelope1
+			attack="0x80000000"
+			decay="0x45000000"
+			sustain="0x45000000"
+			release="0x25000000" />
+		<patchCables>
+			<patchCable source="velocity" destination="volume" amount="0x30000000" />
+		</patchCables>
+	</defaultParams>
+</sound>

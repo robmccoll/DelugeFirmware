@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sound
+	firmwareVersion="1.3.0-dev"
+	earliestCompatibleFirmware="4.1.0-alpha"
+	polyphonic="poly"
+	voicePriority="1"
+	mode="subtractive"
+	lpfMode="12dB"
+	modFXType="widener">
+	<osc1
+		type="sample"
+		reversed="0"
+		timeStretchEnable="0">
+		<sampleRanges>
+			<sampleRange
+				rangeTopNote="69"
+				rangeTopVelocity="45"
+				fileName="SAMPLES/VCSL_Glock/VCSL_Glock_G4_soft.qoa"
+				transpose="-7">
+				<zone
+					startSamplePos="0"
+					endSamplePos="114660" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="69"
+				rangeTopVelocity="90"
+				fileName="SAMPLES/VCSL_Glock/VCSL_Glock_G4_medium.qoa"
+				transpose="-7">
+				<zone
+					startSamplePos="0"
+					endSamplePos="114660" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="69"
+				fileName="SAMPLES/VCSL_Glock/VCSL_Glock_G4_loud.qoa"
+				transpose="-7">
+				<zone
+					startSamplePos="0"
+					endSamplePos="114660" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="75"
+				rangeTopVelocity="45"
+				fileName="SAMPLES/VCSL_Glock/VCSL_Glock_C5_soft.qoa"
+				transpose="-12">
+				<zone
+					startSamplePos="0"
+					endSamplePos="114660" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="75"
+				rangeTopVelocity="90"
+				fileName="SAMPLES/VCSL_Glock/VCSL_Glock_C5_medium.qoa"
+				transpose="-12">
+				<zone
+					startSamplePos="0"
+					endSamplePos="114660" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="75"
+				fileName="SAMPLES/VCSL_Glock/VCSL_Glock_C5_loud.qoa"
+				transpose="-12">
+				<zone
+					startSamplePos="0"
+					endSamplePos="114660" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="81"
+				rangeTopVelocity="45"
+				fileName="SAMPLES/VCSL_Glock/VCSL_Glock_G5_soft.qoa"
+				transpose="-19">
+				<zone
+					startSamplePos="0"
+					endSamplePos="114660" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="81"
+				rangeTopVelocity="90"
+				fileName="SAMPLES/VCSL_Glock/VCSL_Glock_G5_medium.qoa"
+				transpose="-19">
+				<zone
+					startSamplePos="0"
+					endSamplePos="114660" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="81"
+				fileName="SAMPLES/VCSL_Glock/VCSL_Glock_G5_loud.qoa"
+				transpose="-19">
+				<zone
+					startSamplePos="0"
+					endSamplePos="114660" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="87"
+				rangeTopVelocity="45"
+				fileName="SAMPLES/VCSL_Glock/VCSL_Glock_C6_soft.qoa"
+				transpose="-24">
+				<zone
+					startSamplePos="0"
+					endSamplePos="114660" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="87"
+				rangeTopVelocity="90"
+				fileName="SAMPLES/VCSL_Glock/VCSL_Glock_C6_medium.qoa"
+				transpose="-24">
+				<zone
+					startSamplePos="0"
+					endSamplePos="114660" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="87"
+				fileName="SAMPLES/VCSL_Glock/VCSL_Glock_C6_loud.qoa"
+				transpose="-24">
+				<zone
+					startSamplePos="0"
+					endSamplePos="114660" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="91"
+				rangeTopVelocity="45"
+				fileName="SAMPLES/VCSL_Glock/VCSL_Glock_G6_soft.qoa"
+				transpose="-31">
+				<zone
+					startSamplePos="0"
+					endSamplePos="114660" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="91"
+				rangeTopVelocity="90"
+				fileName="SAMPLES/VCSL_Glock/VCSL_Glock_G6_medium.qoa"
+				transpose="-31">
+				<zone
+					startSamplePos="0"
+					endSamplePos="114660" />
+			</sampleRange>
+			<sampleRange
+				rangeTopNote="94"
+				fileName="SAMPLES/VCSL_Glock/VCSL_Glock_Gs6_loud.qoa"
+				transpose="-32">
+				<zone
+					startSamplePos="0"
+					endSamplePos="114660" />
+			</sampleRange>
+			<sampleRange
+				rangeTopVelocity="45"
+				fileName="SAMPLES/VCSL_Glock/VCSL_Glock_C7_soft.qoa"
+				transpose="-36">
+				<zone
+					startSamplePos="0"
+					endSamplePos="114660" />
+			</sampleRange>
+			<sampleRange
+				rangeTopVelocity="90"
+				fileName="SAMPLES/VCSL_Glock/VCSL_Glock_C7_medium.qoa"
+				transpose="-36">
+				<zone
+					startSamplePos="0"
+					endSamplePos="114660" />
+			</sampleRange>
+			<sampleRange
+				fileName="SAMPLES/VCSL_Glock/VCSL_Glock_C7_loud.qoa"
+				transpose="-36">
+				<zone
+					startSamplePos="0"
+					endSamplePos="114660" />
+			</sampleRange>
+		</sampleRanges>
+	</osc1>
+	<osc2 type="sine" transpose="0" cents="0" />
+	<defaultParams
+		arpeggiatorGate="0x00000000"
+		portamento="0x80000000"
+		compressorShape="0xC0000000"
+		oscAVolume="0x7FFFFFFF"
+		oscBVolume="0x80000000"
+		noiseVolume="0x80000000"
+		volume="0x50000000"
+		lpfFrequency="0x7FFFFFFF"
+		lpfResonance="0x80000000"
+		hpfFrequency="0x80000000"
+		hpfResonance="0x80000000"
+		modFXDepth="0x20000000"
+		reverbAmount="0xD8000000"
+		delayFeedback="0xA0000000">
+		<envelope1
+			attack="0x80000000"
+			decay="0x45000000"
+			sustain="0x45000000"
+			release="0x25000000" />
+		<patchCables>
+			<patchCable source="velocity" destination="volume" amount="0x30000000" />
+		</patchCables>
+	</defaultParams>
+</sound>
