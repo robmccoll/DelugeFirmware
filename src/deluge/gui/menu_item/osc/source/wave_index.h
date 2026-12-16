@@ -30,8 +30,15 @@ public:
 	bool isRelevant(ModControllableAudio* modControllable, int32_t whichThing) const override {
 		const auto sound = static_cast<Sound*>(modControllable);
 		auto& source = sound->sources[source_id_];
-		return sound->getSynthMode() != SynthMode::FM && source.oscType == OscType::WAVETABLE
-		       && source.hasAtLeastOneAudioFileLoaded();
+		if (sound->getSynthMode() == SynthMode::FM) {
+			return false;
+		}
+		if (source.oscType == OscType::WAVETABLE) {
+			return source.hasAtLeastOneAudioFileLoaded();
+		}
+		return util::one_of(source.oscType, {OscType::KARPLUS_STRONG, OscType::SUPERSAW, OscType::MORPH,
+		                                     OscType::FORMANT, OscType::ADDITIVE, OscType::PHASE_DISTORTION,
+		                                     OscType::WAVEFOLDER, OscType::MODAL, OscType::GRANULAR});
 	}
 
 	[[nodiscard]] RenderingStyle getRenderingStyle() const override { return SLIDER; }

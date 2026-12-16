@@ -139,6 +139,7 @@ private:
 	// inline int32_t doFM(uint32_t *carrierPhase, uint32_t* lastShiftedPhase, uint32_t carrierPhaseIncrement, uint32_t
 	// phaseShift);
 	bool delete_this_voice_{false};
+	float noisePinkB0{0.0f}, noisePinkB1{0.0f}, noisePinkB2{0.0f}, noiseBrown{0.0f}, noisePrevWhite{0.0f};
 
 	void renderBasicSource(Sound& sound, ParamManagerForTimeline* paramManager, int32_t s, int32_t* oscBuffer,
 	                       int32_t numSamples, bool stereoBuffer, int32_t sourceAmplitude,

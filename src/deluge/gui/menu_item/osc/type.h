@@ -60,6 +60,9 @@ public:
 		    OscType::SAMPLE,
 		    OscType::DX7,
 
+		    OscType::KARPLUS_STRONG,
+		    OscType::MODAL,
+		    OscType::GRANULAR,
 		    // Haven't actually really determined if this needs to be here - maybe not?
 		    OscType::WAVETABLE,
 		};
@@ -88,6 +91,15 @@ public:
 		    l10n::getView(STRING_FOR_SAW),           //<
 		    l10n::getView(STRING_FOR_ANALOG_SAW),    //<
 		    l10n::getView(STRING_FOR_WAVETABLE),     //<
+		    l10n::getView(STRING_FOR_KARPLUS_STRONG),//<
+		    l10n::getView(STRING_FOR_SUPERSAW),      //<
+		    l10n::getView(STRING_FOR_MORPH),         //<
+		    l10n::getView(STRING_FOR_FORMANT),       //<
+		    l10n::getView(STRING_FOR_ADDITIVE),         //<
+		    l10n::getView(STRING_FOR_PHASE_DISTORTION), //<
+		    l10n::getView(STRING_FOR_OSC_WAVEFOLDER),       //<
+		    l10n::getView(STRING_FOR_MODAL),            //<
+		    l10n::getView(STRING_FOR_GRANULAR),         //<
 		};
 
 		if (soundEditor.currentSound->getSynthMode() == SynthMode::RINGMOD) {
@@ -130,7 +142,10 @@ public:
 		oled_canvas::Canvas& image = OLED::main;
 
 		const OscType osc_type = soundEditor.currentSound->sources[sourceId_].oscType;
-		if (osc_type == OscType::DX7) {
+		if (osc_type == OscType::DX7 || osc_type == OscType::KARPLUS_STRONG || osc_type == OscType::SUPERSAW
+		    || osc_type == OscType::MORPH || osc_type == OscType::FORMANT || osc_type == OscType::ADDITIVE
+		    || osc_type == OscType::PHASE_DISTORTION || osc_type == OscType::WAVEFOLDER
+		    || osc_type == OscType::MODAL || osc_type == OscType::GRANULAR) {
 			const auto option = getOptions(OptType::FULL)[getValue()].data();
 			return image.drawStringCentered(option, slot.start_x, slot.start_y + kHorizontalMenuSlotYOffset + 5,
 			                                kTextTitleSpacingX, kTextTitleSizeY, slot.width);

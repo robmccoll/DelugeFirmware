@@ -1492,6 +1492,8 @@ PLACE_SDRAM_BSS HorizontalMenu soundMasterMenu{
 PLACE_SDRAM_BSS HorizontalMenuGroup sourceMenuGroup{
     {&source0Menu, &source1Menu, &modulator0Menu, &modulator1Menu, &oscMixerMenu}};
 
+PLACE_SDRAM_BSS UnpatchedParam noiseColorMenu{STRING_FOR_NOISE_COLOR, params::UNPATCHED_NOISE_COLOR};
+
 PLACE_SDRAM_BSS Submenu soundFXMenu{
     STRING_FOR_FX,
     {
@@ -1502,6 +1504,7 @@ PLACE_SDRAM_BSS Submenu soundFXMenu{
         &modFXMenu,
         &soundDistortionMenu,
         &noiseMenu,
+        &noiseColorMenu,
     },
 };
 
