@@ -285,6 +285,12 @@ enum class EnvelopeStage : uint8_t {
 	FAST_RELEASE,
 	OFF,
 };
+
+enum class EnvelopeCycleMode : uint8_t {
+	OFF = 0,
+	GATE = 1,
+	LOOP = 2,
+};
 constexpr int32_t kNumEnvelopeStages = util::to_underlying(EnvelopeStage::OFF) + 1;
 
 enum class VoicePriority : uint8_t {

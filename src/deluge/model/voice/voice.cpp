@@ -605,8 +605,14 @@ void Voice::noteOff(ModelStackWithSoundFlags* modelStack, bool allowReleaseStage
 			// (This must read the Voice's local-param array: LOCAL_ENV_1_RELEASE is a local
 			// param, and Sound::paramFinalValues holds only the 10 global params — indexing
 			// it with 42 read out of bounds into unrelated Sound members.)
-			if (paramFinalValues[params::LOCAL_ENV_1_RELEASE] >= 9) {
+			if (sound.envelopeCycleMode[1] == EnvelopeCycleMode::GATE
+			    || paramFinalValues[params::LOCAL_ENV_1_RELEASE] >= 9) {
 				envelopes[1].noteOff(1, &sound, paramManager);
+			}
+			for (int32_t e = 2; e < kNumEnvelopes; e++) {
+				if (sound.envelopeCycleMode[e] == EnvelopeCycleMode::GATE) {
+					envelopes[e].noteOff(e, &sound, paramManager);
+				}
 			}
 		}
 	}
@@ -755,10 +761,10 @@ uint32_t Voice::getLocalLFOPhaseIncrement(LFO_ID lfoId, deluge::modulation::para
 			if (e == 0 && overrideAmplitudeEnvelopeReleaseRate) {
 				release = overrideAmplitudeEnvelopeReleaseRate;
 			}
-			sourceValues[util::to_underlying(PatchSource::ENVELOPE_0) + e] =
-			    envelopes[e].render(numSamples, paramFinalValues[params::LOCAL_ENV_0_ATTACK + e],
-			                        paramFinalValues[params::LOCAL_ENV_0_DECAY + e],
-			                        paramFinalValues[params::LOCAL_ENV_0_SUSTAIN + e], release, decayTableSmall8);
+			sourceValues[util::to_underlying(PatchSource::ENVELOPE_0) + e] = envelopes[e].render(
+			    numSamples, paramFinalValues[params::LOCAL_ENV_0_ATTACK + e],
+			    paramFinalValues[params::LOCAL_ENV_0_DECAY + e], paramFinalValues[params::LOCAL_ENV_0_SUSTAIN + e],
+			    release, decayTableSmall8, sound.envelopeCycleMode[e]);
 			uint32_t anyChange = (old != sourceValues[util::to_underlying(PatchSource::ENVELOPE_0) + e]);
 			sourcesChanged |= anyChange << (util::to_underlying(PatchSource::ENVELOPE_0) + e);
 		}

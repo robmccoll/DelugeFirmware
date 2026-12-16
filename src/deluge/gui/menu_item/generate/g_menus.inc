@@ -160,44 +160,52 @@ envelope::Segment env1AttackMenu{STRING_FOR_ATTACK, STRING_FOR_ENV_ATTACK_MENU_T
 envelope::Segment env1DecayMenu{STRING_FOR_DECAY, STRING_FOR_ENV_DECAY_MENU_TITLE, params::LOCAL_ENV_0_DECAY, 0};
 envelope::Segment env1SustainMenu{STRING_FOR_SUSTAIN, STRING_FOR_ENV_SUSTAIN_MENU_TITLE, params::LOCAL_ENV_0_SUSTAIN, 0};
 envelope::Segment env1ReleaseMenu{STRING_FOR_RELEASE, STRING_FOR_ENV_RELEASE_MENU_TITLE, params::LOCAL_ENV_0_RELEASE, 0};
-std::array<MenuItem*, 4> child11 = {
+envelope::Cycle env1CycleMenu{STRING_FOR_CYCLE, STRING_FOR_ENV_CYCLE_MENU_TITLE, 0};
+std::array<MenuItem*, 5> child11 = {
     &env1AttackMenu,
     &env1DecayMenu,
     &env1SustainMenu,
     &env1ReleaseMenu,
+    &env1CycleMenu,
 };
 envelope::EnvelopeMenu env1Menu{STRING_FOR_ENVELOPE_MENU_TITLE, child11, 0};
 envelope::Segment env2AttackMenu{STRING_FOR_ATTACK, STRING_FOR_ENV_ATTACK_MENU_TITLE, params::LOCAL_ENV_0_ATTACK, 1};
 envelope::Segment env2DecayMenu{STRING_FOR_DECAY, STRING_FOR_ENV_DECAY_MENU_TITLE, params::LOCAL_ENV_0_DECAY, 1};
 envelope::Segment env2SustainMenu{STRING_FOR_SUSTAIN, STRING_FOR_ENV_SUSTAIN_MENU_TITLE, params::LOCAL_ENV_0_SUSTAIN, 1};
 envelope::Segment env2ReleaseMenu{STRING_FOR_RELEASE, STRING_FOR_ENV_RELEASE_MENU_TITLE, params::LOCAL_ENV_0_RELEASE, 1};
-std::array<MenuItem*, 4> child12 = {
+envelope::Cycle env2CycleMenu{STRING_FOR_CYCLE, STRING_FOR_ENV_CYCLE_MENU_TITLE, 1};
+std::array<MenuItem*, 5> child12 = {
     &env2AttackMenu,
     &env2DecayMenu,
     &env2SustainMenu,
     &env2ReleaseMenu,
+    &env2CycleMenu,
 };
 envelope::EnvelopeMenu env2Menu{STRING_FOR_ENVELOPE_MENU_TITLE, child12, 1};
 envelope::Segment env3AttackMenu{STRING_FOR_ATTACK, STRING_FOR_ENV_ATTACK_MENU_TITLE, params::LOCAL_ENV_0_ATTACK, 2};
 envelope::Segment env3DecayMenu{STRING_FOR_DECAY, STRING_FOR_ENV_DECAY_MENU_TITLE, params::LOCAL_ENV_0_DECAY, 2};
 envelope::Segment env3SustainMenu{STRING_FOR_SUSTAIN, STRING_FOR_ENV_SUSTAIN_MENU_TITLE, params::LOCAL_ENV_0_SUSTAIN, 2};
 envelope::Segment env3ReleaseMenu{STRING_FOR_RELEASE, STRING_FOR_ENV_RELEASE_MENU_TITLE, params::LOCAL_ENV_0_RELEASE, 2};
-std::array<MenuItem*, 4> child13 = {
+envelope::Cycle env3CycleMenu{STRING_FOR_CYCLE, STRING_FOR_ENV_CYCLE_MENU_TITLE, 2};
+std::array<MenuItem*, 5> child13 = {
     &env3AttackMenu,
     &env3DecayMenu,
     &env3SustainMenu,
     &env3ReleaseMenu,
+    &env3CycleMenu,
 };
 envelope::EnvelopeMenu env3Menu{STRING_FOR_ENVELOPE_MENU_TITLE, child13, 2};
 envelope::Segment env4AttackMenu{STRING_FOR_ATTACK, STRING_FOR_ENV_ATTACK_MENU_TITLE, params::LOCAL_ENV_0_ATTACK, 3};
 envelope::Segment env4DecayMenu{STRING_FOR_DECAY, STRING_FOR_ENV_DECAY_MENU_TITLE, params::LOCAL_ENV_0_DECAY, 3};
 envelope::Segment env4SustainMenu{STRING_FOR_SUSTAIN, STRING_FOR_ENV_SUSTAIN_MENU_TITLE, params::LOCAL_ENV_0_SUSTAIN, 3};
 envelope::Segment env4ReleaseMenu{STRING_FOR_RELEASE, STRING_FOR_ENV_RELEASE_MENU_TITLE, params::LOCAL_ENV_0_RELEASE, 3};
-std::array<MenuItem*, 4> child14 = {
+envelope::Cycle env4CycleMenu{STRING_FOR_CYCLE, STRING_FOR_ENV_CYCLE_MENU_TITLE, 3};
+std::array<MenuItem*, 5> child14 = {
     &env4AttackMenu,
     &env4DecayMenu,
     &env4SustainMenu,
     &env4ReleaseMenu,
+    &env4CycleMenu,
 };
 envelope::EnvelopeMenu env4Menu{STRING_FOR_ENVELOPE_MENU_TITLE, child14, 3};
 lfo::Type lfo1TypeMenu{STRING_FOR_SHAPE, STRING_FOR_LFO_TYPE, LFO1_ID};

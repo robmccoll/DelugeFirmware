@@ -27,7 +27,7 @@ Envelope::Envelope() {
 }
 
 int32_t Envelope::render(uint32_t numSamples, uint32_t attack, uint32_t decay, uint32_t sustain, uint32_t release,
-                         const uint16_t* releaseTable) {
+                         const uint16_t* releaseTable, EnvelopeCycleMode cycleMode) {
 
 considerEnvelopeStage:
 	switch (state) {
@@ -60,7 +60,15 @@ considerEnvelopeStage:
 		pos += decay * numSamples;
 
 		if (pos >= 8388608) {
-			setState(EnvelopeStage::SUSTAIN);
+			if (cycleMode != EnvelopeCycleMode::OFF) {
+				pos = (smoothedSustain > 0)
+				          ? interpolateTableInverse(2147483647 - smoothedSustain, 23, decayTableSmall4)
+				          : 0;
+				setState(EnvelopeStage::ATTACK);
+			}
+			else {
+				setState(EnvelopeStage::SUSTAIN);
+			}
 		}
 
 		break;
@@ -143,8 +151,11 @@ int32_t Envelope::noteOn(uint8_t envelopeIndex, Sound* sound, Voice* voice) {
 }
 
 void Envelope::noteOff(uint8_t envelopeIndex, Sound* sound, ParamManagerForTimeline* paramManager) {
-
-	if (!sound->envelopeHasSustainCurrently(envelopeIndex, paramManager)) {
+	EnvelopeCycleMode cycleMode = sound->envelopeCycleMode[envelopeIndex];
+	if (cycleMode == EnvelopeCycleMode::LOOP && envelopeIndex > 0) {
+		return;
+	}
+	if (cycleMode == EnvelopeCycleMode::OFF && !sound->envelopeHasSustainCurrently(envelopeIndex, paramManager)) {
 		ignoredNoteOff = true;
 	}
 	else if (state < EnvelopeStage::RELEASE) { // Could we ever have already been in release state? Probably not, but

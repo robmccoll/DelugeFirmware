@@ -124,6 +124,7 @@ public:
 
 	PolyphonyMode polyphonic = PolyphonyMode::POLY;
 	uint8_t maxVoiceCount = 8;
+	std::array<EnvelopeCycleMode, kNumEnvelopes> envelopeCycleMode{};
 
 	int16_t transpose = 0;
 	int8_t cents = 0;

@@ -36,4 +36,12 @@ for i in range(4):
             name="STRING_FOR_RELEASE",
             title="STRING_FOR_ENV_RELEASE_MENU_TITLE",
         ),
+        Menu(
+            "envelope::Cycle",
+            f"env{i + 1}CycleMenu",
+            ["{name}", "{title}", f"{i}"],
+            "envelope/cycle.md",
+            name="STRING_FOR_CYCLE",
+            title="STRING_FOR_ENV_CYCLE_MENU_TITLE",
+        ),
     ]

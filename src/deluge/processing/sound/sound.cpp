@@ -1145,10 +1145,38 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
 		reader.exitTag("hpf", true);
 	}
 
+	else if (!strncmp(tagName, "env", 3) && tagName[3] >= '1' && tagName[3] <= '4' && !strcmp(tagName + 4, "Cycle")) {
+		int32_t e = tagName[3] - '1';
+		char const* val = reader.readTagOrAttributeValue();
+		if (!strcmp(val, "gate") || !strcmp(val, "1")) {
+			envelopeCycleMode[e] = EnvelopeCycleMode::GATE;
+		}
+		else if (!strcmp(val, "loop") || !strcmp(val, "2")) {
+			envelopeCycleMode[e] = EnvelopeCycleMode::LOOP;
+		}
+		else {
+			envelopeCycleMode[e] = EnvelopeCycleMode::OFF;
+		}
+		reader.exitTag(tagName);
+	}
+
 	else if (!strcmp(tagName, "envelope1")) {
 		reader.match('{');
 		while (*(tagName = reader.readNextTagOrAttributeName())) {
-			if (!strcmp(tagName, "attack")) {
+			if (!strcmp(tagName, "cycle")) {
+				char const* val = reader.readTagOrAttributeValue();
+				if (!strcmp(val, "gate") || !strcmp(val, "1")) {
+					envelopeCycleMode[0] = EnvelopeCycleMode::GATE;
+				}
+				else if (!strcmp(val, "loop") || !strcmp(val, "2")) {
+					envelopeCycleMode[0] = EnvelopeCycleMode::LOOP;
+				}
+				else {
+					envelopeCycleMode[0] = EnvelopeCycleMode::OFF;
+				}
+				reader.exitTag("cycle");
+			}
+			else if (!strcmp(tagName, "attack")) {
 				ENSURE_PARAM_MANAGER_EXISTS
 				patchedParams->readParam(reader, patchedParamsSummary, params::LOCAL_ENV_0_ATTACK,
 				                         readAutomationUpToPos);
@@ -1183,7 +1211,20 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
 	else if (!strcmp(tagName, "envelope2")) {
 		reader.match('{');
 		while (*(tagName = reader.readNextTagOrAttributeName())) {
-			if (!strcmp(tagName, "attack")) {
+			if (!strcmp(tagName, "cycle")) {
+				char const* val = reader.readTagOrAttributeValue();
+				if (!strcmp(val, "gate") || !strcmp(val, "1")) {
+					envelopeCycleMode[1] = EnvelopeCycleMode::GATE;
+				}
+				else if (!strcmp(val, "loop") || !strcmp(val, "2")) {
+					envelopeCycleMode[1] = EnvelopeCycleMode::LOOP;
+				}
+				else {
+					envelopeCycleMode[1] = EnvelopeCycleMode::OFF;
+				}
+				reader.exitTag("cycle");
+			}
+			else if (!strcmp(tagName, "attack")) {
 				ENSURE_PARAM_MANAGER_EXISTS
 				patchedParams->readParam(reader, patchedParamsSummary, params::LOCAL_ENV_1_ATTACK,
 				                         readAutomationUpToPos);
@@ -1218,7 +1259,20 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
 	else if (!strcmp(tagName, "envelope3")) {
 		reader.match('{');
 		while (*(tagName = reader.readNextTagOrAttributeName())) {
-			if (!strcmp(tagName, "attack")) {
+			if (!strcmp(tagName, "cycle")) {
+				char const* val = reader.readTagOrAttributeValue();
+				if (!strcmp(val, "gate") || !strcmp(val, "1")) {
+					envelopeCycleMode[2] = EnvelopeCycleMode::GATE;
+				}
+				else if (!strcmp(val, "loop") || !strcmp(val, "2")) {
+					envelopeCycleMode[2] = EnvelopeCycleMode::LOOP;
+				}
+				else {
+					envelopeCycleMode[2] = EnvelopeCycleMode::OFF;
+				}
+				reader.exitTag("cycle");
+			}
+			else if (!strcmp(tagName, "attack")) {
 				ENSURE_PARAM_MANAGER_EXISTS
 				patchedParams->readParam(reader, patchedParamsSummary, params::LOCAL_ENV_2_ATTACK,
 				                         readAutomationUpToPos);
@@ -1253,7 +1307,20 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
 	else if (!strcmp(tagName, "envelope4")) {
 		reader.match('{');
 		while (*(tagName = reader.readNextTagOrAttributeName())) {
-			if (!strcmp(tagName, "attack")) {
+			if (!strcmp(tagName, "cycle")) {
+				char const* val = reader.readTagOrAttributeValue();
+				if (!strcmp(val, "gate") || !strcmp(val, "1")) {
+					envelopeCycleMode[3] = EnvelopeCycleMode::GATE;
+				}
+				else if (!strcmp(val, "loop") || !strcmp(val, "2")) {
+					envelopeCycleMode[3] = EnvelopeCycleMode::LOOP;
+				}
+				else {
+					envelopeCycleMode[3] = EnvelopeCycleMode::OFF;
+				}
+				reader.exitTag("cycle");
+			}
+			else if (!strcmp(tagName, "attack")) {
 				ENSURE_PARAM_MANAGER_EXISTS
 				patchedParams->readParam(reader, patchedParamsSummary, params::LOCAL_ENV_3_ATTACK,
 				                         readAutomationUpToPos);
@@ -4276,6 +4343,13 @@ void Sound::writeToFile(Serializer& writer, bool savingSong, ParamManager* param
 	if (sideChainSendLevel != 0) {
 		writer.writeAttribute("sideChainSend", sideChainSendLevel);
 	}
+	for (int32_t e = 0; e < kNumEnvelopes; e++) {
+		if (envelopeCycleMode[e] != EnvelopeCycleMode::OFF) {
+			char attrName[12] = "env1Cycle";
+			attrName[3] = static_cast<char>('1' + e);
+			writer.writeAttribute(attrName, envelopeCycleMode[e] == EnvelopeCycleMode::GATE ? "gate" : "loop");
+		}
+	}
 
 	writer.writeAttribute("mode", (char*)synthModeToString(synthMode));
 
@@ -4460,6 +4534,9 @@ Error Sound::loadAllAudioFiles(bool mayActuallyReadFiles) {
 }
 
 bool Sound::envelopeHasSustainCurrently(int32_t e, ParamManagerForTimeline* paramManager) {
+	if (envelopeCycleMode[e] != EnvelopeCycleMode::OFF) {
+		return true;
+	}
 
 	PatchedParamSet* patchedParams = paramManager->getPatchedParamSet();
 
@@ -4470,6 +4547,9 @@ bool Sound::envelopeHasSustainCurrently(int32_t e, ParamManagerForTimeline* para
 }
 
 bool Sound::envelopeHasSustainEver(int32_t e, ParamManagerForTimeline* paramManager) {
+	if (envelopeCycleMode[e] != EnvelopeCycleMode::OFF) {
+		return true;
+	}
 
 	PatchedParamSet* patchedParams = paramManager->getPatchedParamSet();
 

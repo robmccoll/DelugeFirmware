@@ -1035,5 +1035,7 @@
     "STRING_FOR_SHIMMER": "Shimmer",
     "STRING_FOR_AUTOWAH": "AutoWah",
     "STRING_FOR_TRANSIENT": "Transient",
-    "STRING_FOR_LOFI_CRUSH": "LoFiCrush"
+    "STRING_FOR_LOFI_CRUSH": "LoFiCrush",
+    "STRING_FOR_CYCLE": "Cycle",
+    "STRING_FOR_ENV_CYCLE_MENU_TITLE": "Env {} cycle"
 }
