@@ -1,3 +1,6 @@
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 /*
  * Copyright © 2026 Synthstrom Audible Limited
  *
@@ -568,6 +571,26 @@ void renderModalOsc(ModalState* state, int32_t amplitude, int32_t* bufferStart, 
 	int32_t ampInc = amplitudeIncrement << 1;
 	int32_t* dst = bufferStart;
 
+#if defined(__ARM_NEON)
+	for (int32_t i = 0; i < numSamples; ++i) {
+		float32x4_t vSum = vdupq_n_f32(0.0f);
+		for (int m = 0; m < ModalState::kNumModes; m += 4) {
+			float32x4_t vx = vld1q_f32(&state->x[m]);
+			float32x4_t vy = vld1q_f32(&state->y[m]);
+			float32x4_t vrc = vld1q_f32(&rc[m]);
+			float32x4_t vrs = vld1q_f32(&rs[m]);
+			float32x4_t vnx = vmlsq_f32(vmulq_f32(vx, vrc), vy, vrs);
+			float32x4_t vny = vmlaq_f32(vmulq_f32(vx, vrs), vy, vrc);
+			vst1q_f32(&state->x[m], vnx);
+			vst1q_f32(&state->y[m], vny);
+			vSum = vaddq_f32(vSum, vny);
+		}
+		float32x2_t vPair = vadd_f32(vget_low_f32(vSum), vget_high_f32(vSum));
+		float sum = vget_lane_f32(vpadd_f32(vPair, vPair), 0);
+		int32_t q31 = static_cast<int32_t>(std::clamp(sum * 1600000000.0f, -2147483000.0f, 2147483000.0f));
+		writeOscSample(q31, dst++, applyAmplitude, ampNow, ampInc);
+	}
+#else
 	for (int32_t i = 0; i < numSamples; ++i) {
 		float sum = 0.0f;
 		for (int m = 0; m < ModalState::kNumModes; ++m) {
@@ -585,6 +608,7 @@ void renderModalOsc(ModalState* state, int32_t amplitude, int32_t* bufferStart, 
 		int32_t q31 = static_cast<int32_t>(std::clamp(sum * 1600000000.0f, -2147483000.0f, 2147483000.0f));
 		writeOscSample(q31, dst++, applyAmplitude, ampNow, ampInc);
 	}
+#endif
 }
 
 void GranularState::init(uint8_t velocity, uint32_t seed) {

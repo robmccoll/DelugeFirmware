@@ -32,6 +32,17 @@ constexpr float kTwoPi = 6.2831853071795864769f;
 constexpr float kBusNorm = 1.0f / 8388608.0f;
 constexpr float kBusScale = 8388608.0f;
 
+inline float fastSinRad(float x) {
+	constexpr float kInvTwoPi = 0.15915494309189535f;
+	constexpr float kTwoPi = 6.2831853071795865f;
+	constexpr float kPi = 3.1415926535897932f;
+	x -= kTwoPi * std::floor((x + kPi) * kInvTwoPi);
+	constexpr float B = 1.2732395447351628f;  // 4 / pi
+	constexpr float C = -0.4052847345693511f; // -4 / pi^2
+	float y = B * x + C * x * std::abs(x);
+	return 0.225f * (y * std::abs(y) - y) + y;
+}
+
 inline float fastTanh(float x) {
 	float xc = std::clamp(x, -3.0f, 3.0f);
 	float x2 = xc * xc;
@@ -378,10 +389,10 @@ void ModFXProcessor::processTape(std::span<StereoSample> buffer, int32_t modFXRa
 		modFXBuffer[modFXBufferWriteIndex] = sample;
 
 		// Dual-oscillator wow + flutter with slight stereo azimuth offset
-		float wowL = std::sin(tapeWowPhase);
-		float wowR = std::sin(tapeWowPhase + 0.22f);
-		float flutL = std::sin(tapeFlutterPhase) * 0.7f + std::sin(tapeFlutterPhase * 1.618f) * 0.3f;
-		float flutR = std::sin(tapeFlutterPhase + 0.45f) * 0.7f + std::sin(tapeFlutterPhase * 1.618f + 0.31f) * 0.3f;
+		float wowL = fastSinRad(tapeWowPhase);
+		float wowR = fastSinRad(tapeWowPhase + 0.22f);
+		float flutL = fastSinRad(tapeFlutterPhase) * 0.7f + fastSinRad(tapeFlutterPhase * 1.618f) * 0.3f;
+		float flutR = fastSinRad(tapeFlutterPhase + 0.45f) * 0.7f + fastSinRad(tapeFlutterPhase * 1.618f + 0.31f) * 0.3f;
 
 		float delayL = std::clamp(kCenterDelay + wowL * wowExcursion + flutL * flutterExcursion, 2.0f,
 		                          static_cast<float>(kModFXBufferSize - 3));
@@ -472,8 +483,8 @@ void ModFXProcessor::processVinyl(std::span<StereoSample> buffer, int32_t modFXR
 		modFXBuffer[modFXBufferWriteIndex] = sample;
 
 		// Turntable off-center pitch warp + periodic belt-sag dip at high wear
-		float warpMod = std::sin(vinylWarpPhase);
-		float sag = (wearParam > 0.65f) ? std::max(0.0f, std::sin(vinylWarpPhase * 0.25f) - 0.72f) * (wearParam - 0.65f) * 380.0f : 0.0f;
+		float warpMod = fastSinRad(vinylWarpPhase);
+		float sag = (wearParam > 0.65f) ? std::max(0.0f, fastSinRad(vinylWarpPhase * 0.25f) - 0.72f) * (wearParam - 0.65f) * 380.0f : 0.0f;
 		float delay = std::clamp(kCenterDelay + warpMod * warpExcursion + sag, 2.0f,
 		                         static_cast<float>(kModFXBufferSize - 3));
 		int32_t dInt = static_cast<int32_t>(delay);
@@ -576,7 +587,7 @@ void ModFXProcessor::processWidener(std::span<StereoSample> buffer, int32_t modF
 		widenerBassLp += xoverCoeff * (mid - widenerBassLp);
 		float midHigh = mid - widenerBassLp;
 
-		float d = std::clamp(baseDelay + std::sin(widenerLfoPhase) * (width * 18.0f), 2.0f,
+		float d = std::clamp(baseDelay + fastSinRad(widenerLfoPhase) * (width * 18.0f), 2.0f,
 		                     static_cast<float>(kModFXBufferSize - 3));
 		int32_t dInt = static_cast<int32_t>(d);
 		float frac = d - static_cast<float>(dInt);
@@ -625,7 +636,7 @@ void ModFXProcessor::processAutoWah(std::span<StereoSample> buffer, int32_t modF
 		wahEnv += ((level > wahEnv) ? attCoeff : relCoeff) * (level - wahEnv);
 
 		float fc = std::clamp(baseHz * (1.0f + wahEnv * sens * 14.0f), 120.0f, 11000.0f);
-		float f = 2.0f * std::sin(3.14159265f * fc / static_cast<float>(kSampleRate));
+		float f = 2.0f * fastSinRad(3.14159265f * fc / static_cast<float>(kSampleRate));
 
 		// 2-pass Chamberlin SVF (bandpass + warm lowpass blend)
 		float hpL = inL - wahLpL - damp * wahBpL;
@@ -701,6 +712,7 @@ void ModFXProcessor::processLofiCrush(std::span<StereoSample> buffer, int32_t mo
 	float warmth = unpatchedToUnit(getEffOffset(unpatchedParams));
 
 	float levels = std::pow(2.0f, 15.0f - crush * 11.5f); // ~32768 down to ~11 levels
+	float invLevels = 1.0f / levels;
 	float preCoeff = 1.0f - std::exp(-kTwoPi * (16000.0f - warmth * 11500.0f) / static_cast<float>(kSampleRate));
 	float postCoeff = 1.0f - std::exp(-kTwoPi * (14000.0f - warmth * 10500.0f) / static_cast<float>(kSampleRate));
 
@@ -715,13 +727,14 @@ void ModFXProcessor::processLofiCrush(std::span<StereoSample> buffer, int32_t mo
 		lofiPhase += std::max(0.02f, stepRate * (1.0f + jitter));
 		if (lofiPhase >= 1.0f) {
 			lofiPhase -= 1.0f;
-			// mu-law-like companding quantizer
+			// Fast rational mu-law-like companding quantizer (zero log/exp calls)
 			auto quant = [&](float x) -> float {
 				float xc = std::clamp(x, -1.0f, 1.0f);
 				float sgn = (xc < 0.0f) ? -1.0f : 1.0f;
-				float comp = std::log1p(12.0f * std::abs(xc)) / std::log1p(12.0f);
-				float q = std::round(comp * levels) / levels;
-				return sgn * (std::expm1(q * std::log1p(12.0f)) / 12.0f);
+				float ax = std::abs(xc);
+				float comp = (ax * 13.0f) / (1.0f + 12.0f * ax);
+				float q = std::round(comp * levels) * invLevels;
+				return sgn * (q / (13.0f - 12.0f * q));
 			};
 			lofiHoldL = quant(lofiPreLpL);
 			lofiHoldR = quant(lofiPreLpR);
