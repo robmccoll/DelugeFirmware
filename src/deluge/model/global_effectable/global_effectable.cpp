@@ -1162,7 +1162,8 @@ void GlobalEffectable::processFXForGlobalEffectable(std::span<StereoSample> buff
 	// TODO: this saves a tiny amount of memory at the cost of needing allocations during the audio render cycle...
 	// seems kinda dumb
 	if (util::one_of(modFXTypeNow, {ModFXType::CHORUS_STEREO, ModFXType::CHORUS, ModFXType::FLANGER, ModFXType::WARBLE,
-	                                ModFXType::DIMENSION, ModFXType::TAPE, ModFXType::VINYL, ModFXType::WIDENER})) {
+	                                ModFXType::DIMENSION, ModFXType::TAPE, ModFXType::VINYL, ModFXType::WIDENER,
+	                                ModFXType::AUTOWAH, ModFXType::TRANSIENT, ModFXType::LOFI_CRUSH})) {
 		modfx.setupBuffer();
 		disableGrain();
 	}
@@ -1282,6 +1283,12 @@ const char* modFXToString(ModFXType type) {
 		return l10n::get(STRING_FOR_VINYL);
 	case ModFXType::WIDENER:
 		return l10n::get(STRING_FOR_WIDENER);
+	case ModFXType::AUTOWAH:
+		return l10n::get(STRING_FOR_AUTOWAH);
+	case ModFXType::TRANSIENT:
+		return l10n::get(STRING_FOR_TRANSIENT);
+	case ModFXType::LOFI_CRUSH:
+		return l10n::get(STRING_FOR_LOFI_CRUSH);
 	default:
 		return l10n::get(STRING_FOR_DISABLED);
 	}

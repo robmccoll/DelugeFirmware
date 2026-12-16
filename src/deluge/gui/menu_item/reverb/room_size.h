@@ -35,6 +35,8 @@ public:
 		case dsp::Reverb::Model::DIGITAL:
 		case dsp::Reverb::Model::MUTABLE:
 		case dsp::Reverb::Model::PLATE:
+		case dsp::Reverb::Model::SPRING:
+		case dsp::Reverb::Model::SHIMMER:
 			return l10n::getView(STRING_FOR_TIME);
 		default:
 			return l10n::getView(this->name);

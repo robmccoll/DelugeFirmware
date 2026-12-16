@@ -900,6 +900,12 @@ char const* fxTypeToString(ModFXType fxType) {
 		return "vinyl";
 	case ModFXType::WIDENER:
 		return "widener";
+	case ModFXType::AUTOWAH:
+		return "autoWah";
+	case ModFXType::TRANSIENT:
+		return "transient";
+	case ModFXType::LOFI_CRUSH:
+		return "lofiCrush";
 
 	default:
 		return "none";
@@ -936,6 +942,15 @@ ModFXType stringToFXType(char const* string) {
 	}
 	else if (!strcmp(string, "widener")) {
 		return ModFXType::WIDENER;
+	}
+	else if (!strcmp(string, "autoWah")) {
+		return ModFXType::AUTOWAH;
+	}
+	else if (!strcmp(string, "transient")) {
+		return ModFXType::TRANSIENT;
+	}
+	else if (!strcmp(string, "lofiCrush")) {
+		return ModFXType::LOFI_CRUSH;
 	}
 	else {
 		return ModFXType::NONE;

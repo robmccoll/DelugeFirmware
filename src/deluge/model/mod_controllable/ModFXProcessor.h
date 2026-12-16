@@ -53,6 +53,12 @@ class ModFXProcessor {
 	                  UnpatchedParamSet* unpatchedParams);
 	void processWidener(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
 	                    UnpatchedParamSet* unpatchedParams);
+	void processAutoWah(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
+	                    UnpatchedParamSet* unpatchedParams);
+	void processTransient(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
+	                      UnpatchedParamSet* unpatchedParams);
+	void processLofiCrush(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
+	                      UnpatchedParamSet* unpatchedParams);
 
 	uint32_t nextRand() {
 		fxRng ^= fxRng << 13;
@@ -93,6 +99,25 @@ public:
 	float tapeDcHpR{0.0f};
 	float widenerBassLp{0.0f};
 	float widenerLfoPhase{0.0f};
+	// AutoWah SVF + Envelope state
+	float wahEnv{0.0f};
+	float wahLpL{0.0f};
+	float wahBpL{0.0f};
+	float wahLpR{0.0f};
+	float wahBpR{0.0f};
+	// Transient Shaper fast/slow envelopes
+	float transFastL{0.0f};
+	float transSlowL{0.0f};
+	float transFastR{0.0f};
+	float transSlowR{0.0f};
+	// LoFi Crush sample-and-hold + emphasis state
+	float lofiPreLpL{0.0f};
+	float lofiPreLpR{0.0f};
+	float lofiHoldL{0.0f};
+	float lofiHoldR{0.0f};
+	float lofiPhase{0.0f};
+	float lofiPostLpL{0.0f};
+	float lofiPostLpR{0.0f};
 	float vinylWarpPhase{0.0f};
 	float vinylHissLpL{0.0f};
 	float vinylHissLpR{0.0f};

@@ -417,9 +417,12 @@ enum class ModFXType : uint8_t {
 	GRAIN,
 	TAPE,
 	VINYL,
-	WIDENER, // Look below if you want to add another one
+	WIDENER,
+	AUTOWAH,
+	TRANSIENT,
+	LOFI_CRUSH, // Look below if you want to add another one
 };
-constexpr int32_t kNumModFXTypes = util::to_underlying(ModFXType::WIDENER) + 1;
+constexpr int32_t kNumModFXTypes = util::to_underlying(ModFXType::LOFI_CRUSH) + 1;
 
 enum class SynthMode : uint8_t {
 	SUBTRACTIVE,

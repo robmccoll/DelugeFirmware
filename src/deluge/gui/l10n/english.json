@@ -1013,5 +1013,10 @@
     "STRING_FOR_VINYL_WARP": "Warp",
     "STRING_FOR_VINYL_WARP_SHORT": "Warp",
     "STRING_FOR_WIDENER": "Widener",
-    "STRING_FOR_PLATE": "Plate"
+    "STRING_FOR_PLATE": "Plate",
+    "STRING_FOR_SPRING": "Spring",
+    "STRING_FOR_SHIMMER": "Shimmer",
+    "STRING_FOR_AUTOWAH": "AutoWah",
+    "STRING_FOR_TRANSIENT": "Transient",
+    "STRING_FOR_LOFI_CRUSH": "LoFiCrush"
 }
