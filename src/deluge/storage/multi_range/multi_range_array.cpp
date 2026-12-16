@@ -81,6 +81,7 @@ Error MultiRangeArray::changeType(int32_t newSize) {
 		}
 
 		newRange->topNote = oldRange->topNote;
+		newRange->topVelocity = oldRange->topVelocity;
 
 		oldRange->~MultiRange(); // Always have to do this manually - the Array doesn't otherwise take care of
 		                         // destructing these.

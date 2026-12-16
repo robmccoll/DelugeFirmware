@@ -28,4 +28,5 @@ public:
 	virtual AudioFileHolder* getAudioFileHolder() = 0;
 
 	int16_t topNote;
+	uint8_t topVelocity{127};
 };

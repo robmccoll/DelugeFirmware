@@ -51,6 +51,7 @@ public:
 	int8_t timeStretchAmount;
 
 	int16_t defaultRangeI; // -1 means none yet
+	uint8_t roundRobinCounter{0};
 
 	bool renderInStereo(Sound* s, SampleHolder* sampleHolder = nullptr);
 	void setCents(int32_t newCents);
@@ -60,7 +61,7 @@ public:
 	Error loadAllSamples(bool mayActuallyReadFiles);
 	void setReversed(bool newReversed);
 	int32_t getRangeIndex(int32_t note);
-	MultiRange* getRange(int32_t note);
+	MultiRange* getRange(int32_t note, int32_t velocity = 127);
 	MultiRange* getOrCreateFirstRange();
 	bool hasAtLeastOneAudioFileLoaded();
 	void doneReadingFromFile(Sound* sound);

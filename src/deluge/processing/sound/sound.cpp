@@ -3671,6 +3671,11 @@ Error Sound::readSourceFromFile(Deserializer& reader, int32_t s, ParamManagerFor
 							tempRange->topNote = reader.readTagOrAttributeValueInt();
 							reader.exitTag("rangeTopNote");
 						}
+						else if (!strcmp(tagName, "rangeTopVelocity")) {
+							int32_t v = reader.readTagOrAttributeValueInt();
+							tempRange->topVelocity = static_cast<uint8_t>(std::clamp<int32_t>(v, 0, 127));
+							reader.exitTag("rangeTopVelocity");
+						}
 						else if (source->oscType != OscType::WAVETABLE) {
 							if (!strcmp(tagName, "zone")) {
 								reader.match('{');
@@ -3719,18 +3724,16 @@ justExitTag:
 					}
 
 					int32_t i = source->ranges.search(tempRange->topNote, GREATER_OR_EQUAL);
-					Error error;
-
-					// Ensure no duplicate topNote.
-					if (i < source->ranges.getNumElements()) {
-						MultisampleRange* existingRange = (MultisampleRange*)source->ranges.getElementAddress(i);
-						if (existingRange->topNote == tempRange->topNote) {
-							error = Error::FILE_CORRUPTED;
-							goto gotError;
+					// Keep ranges with the same topNote sorted by topVelocity ascending (allowing velocity layers + round-robin).
+					while (i < source->ranges.getNumElements()) {
+						MultiRange* existingRange = source->ranges.getElement(i);
+						if (existingRange->topNote != tempRange->topNote
+						    || existingRange->topVelocity > tempRange->topVelocity) {
+							break;
 						}
+						i++;
 					}
-
-					error = source->ranges.insertAtIndex(i);
+					Error error = source->ranges.insertAtIndex(i);
 					if (error != Error::NONE) {
 gotError:
 						tempRange->~MultiRange();
@@ -3793,8 +3796,11 @@ void Sound::writeSourceToFile(Serializer& writer, int32_t s, char const* tagName
 			if (numRanges > 1) {
 				writer.writeOpeningTagBeginning("sampleRange", true);
 
-				if (e != numRanges - 1) {
+				if (range->topNote != 32767) {
 					writer.writeAttribute("rangeTopNote", range->topNote);
+				}
+				if (range->topVelocity != 127) {
+					writer.writeAttribute("rangeTopVelocity", range->topVelocity);
 				}
 			}
 

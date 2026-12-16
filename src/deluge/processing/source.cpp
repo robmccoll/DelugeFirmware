@@ -141,19 +141,58 @@ void Source::setReversed(bool newReversed) {
 	}
 }
 
-MultiRange* Source::getRange(int32_t note) {
-	if (ranges.getNumElements() == 1) {
+MultiRange* Source::getRange(int32_t note, int32_t velocity) {
+	int32_t numRanges = ranges.getNumElements();
+	if (numRanges == 1) {
 		return ranges.getElement(0);
 	}
-	else if (ranges.getNumElements() == 0) {
+	else if (numRanges == 0) {
 		return nullptr;
 	}
 	else {
-		defaultRangeI = ranges.search(note, GREATER_OR_EQUAL);
-		if (defaultRangeI == ranges.getNumElements()) {
-			defaultRangeI--;
+		int32_t idx = ranges.search(note, GREATER_OR_EQUAL);
+		if (idx == numRanges) {
+			idx--;
 		}
-		return ranges.getElement(defaultRangeI);
+		int16_t targetNote = ranges.getElement(idx)->topNote;
+
+		int32_t start = idx;
+		while (start > 0 && ranges.getElement(start - 1)->topNote == targetNote) {
+			start--;
+		}
+		int32_t end = idx + 1;
+		while (end < numRanges && ranges.getElement(end)->topNote == targetNote) {
+			end++;
+		}
+
+		if (end - start == 1) {
+			defaultRangeI = start;
+			return ranges.getElement(start);
+		}
+
+		// Velocity layer lookup within [start, end) sorted by topVelocity ascending
+		int32_t vIdx = start;
+		while (vIdx < end - 1 && ranges.getElement(vIdx)->topVelocity < velocity) {
+			vIdx++;
+		}
+		uint8_t targetVel = ranges.getElement(vIdx)->topVelocity;
+
+		int32_t rrStart = vIdx;
+		while (rrStart > start && ranges.getElement(rrStart - 1)->topVelocity == targetVel) {
+			rrStart--;
+		}
+		int32_t rrEnd = vIdx + 1;
+		while (rrEnd < end && ranges.getElement(rrEnd)->topVelocity == targetVel) {
+			rrEnd++;
+		}
+
+		int32_t chosen = rrStart;
+		int32_t rrCount = rrEnd - rrStart;
+		if (rrCount > 1) {
+			chosen = rrStart + (roundRobinCounter++ % rrCount);
+		}
+		defaultRangeI = chosen;
+		return ranges.getElement(chosen);
 	}
 }
 
@@ -180,6 +219,7 @@ MultiRange* Source::getOrCreateFirstRange() {
 		}
 
 		newRange->topNote = 32767;
+		newRange->topVelocity = 127;
 		return newRange;
 	}
 
