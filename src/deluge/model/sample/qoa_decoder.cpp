@@ -1,3 +1,6 @@
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 /*
  * Copyright © 2024 Synthstrom Audible Limited
  *
