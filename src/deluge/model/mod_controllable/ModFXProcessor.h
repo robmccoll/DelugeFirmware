@@ -98,6 +98,7 @@ public:
 	float tapeDcHpL{0.0f};
 	float tapeDcHpR{0.0f};
 	float widenerBassLp{0.0f};
+	float widenerDelayedBassLp{0.0f};
 	float widenerLfoPhase{0.0f};
 	// AutoWah SVF + Envelope state
 	float wahEnv{0.0f};

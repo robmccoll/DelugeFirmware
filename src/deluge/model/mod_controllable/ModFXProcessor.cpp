@@ -596,7 +596,8 @@ void ModFXProcessor::processWidener(std::span<StereoSample> buffer, int32_t modF
 		float delayedR = (static_cast<float>(modFXBuffer[idx0].r)
 		                  + frac * static_cast<float>(modFXBuffer[idx1].r - modFXBuffer[idx0].r))
 		                 * kBusNorm;
-		float delayedHighR = delayedR - widenerBassLp;
+		widenerDelayedBassLp += xoverCoeff * (delayedR - widenerDelayedBassLp);
+		float delayedHighR = delayedR - widenerDelayedBassLp;
 
 		float wideSide = side * sideGain;
 		float outL = widenerBassLp + midHigh + wideSide;
@@ -760,7 +761,7 @@ void ModFXProcessor::resetMemory() {
 	tapeLpL = tapeLpR = 0.0f;
 	tapeBumpLpL = tapeBumpLpR = 0.0f;
 	tapeDcHpL = tapeDcHpR = 0.0f;
-	widenerBassLp = 0.0f;
+	widenerBassLp = widenerDelayedBassLp = 0.0f;
 	wahEnv = wahLpL = wahBpL = wahLpR = wahBpR = 0.0f;
 	transFastL = transSlowL = transFastR = transSlowR = 0.0f;
 	lofiPreLpL = lofiPreLpR = lofiHoldL = lofiHoldR = lofiPhase = lofiPostLpL = lofiPostLpR = 0.0f;
