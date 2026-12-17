@@ -116,10 +116,10 @@ public:
 	ModFXType modFXType_;
 	ModFXType modFX2Type_{ModFXType::NONE};
 	ModFXType modFX3Type_{ModFXType::NONE};
-	int32_t modFX2Depth_{1 << 30};
-	int32_t modFX2Rate_{0};
-	int32_t modFX3Depth_{1 << 30};
-	int32_t modFX3Rate_{0};
+	int32_t modFX2Depth_{526133494};
+	int32_t modFX2Rate_{121739};
+	int32_t modFX3Depth_{526133494};
+	int32_t modFX3Rate_{121739};
 	int32_t modFX2Offset_{0};
 	int32_t modFX2Feedback_{0};
 	int32_t modFX3Offset_{0};

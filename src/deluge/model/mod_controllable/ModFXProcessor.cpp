@@ -54,10 +54,23 @@ inline float unpatchedToUnit(int32_t v) {
 	return std::clamp((static_cast<float>(v) + 2147483648.0f) / 4294967296.0f, 0.0f, 1.0f);
 }
 
+inline float customDepthToUnit(int32_t modFXDepth) {
+	// Exact unmodulated GLOBAL_MOD_FX_DEPTH range: getFinalParameterValueLinear(526133494, [-2^29..+2^29]) = [0..1,052,266,988]
+	return std::clamp(static_cast<float>(modFXDepth) * (1.0f / 1052266988.0f), 0.0f, 1.0f);
+}
+
+inline float customRateToUnit(int32_t modFXRate) {
+	// Exact unmodulated GLOBAL_MOD_FX_RATE range: getFinalParameterValueExp(121739, [-2^29..+2^29]) ≈ [475 .. 31,165,184]
+	if (modFXRate <= 475) {
+		return 0.0f;
+	}
+	constexpr float kLogMin = 8.893f;       // log2(475.54)
+	constexpr float kInvLogSpan = 1.0f / 16.0f;
+	return std::clamp((std::log2(static_cast<float>(modFXRate)) - kLogMin) * kInvLogSpan, 0.0f, 1.0f);
+}
+
 inline float rateToHz(int32_t modFXRate, float minHz, float maxHz) {
-	// modFXRate is exponential phase increment (roughly 10^4 .. 10^8); map log-like or clamped ratio
-	float r = std::clamp(static_cast<float>(modFXRate) / 6000000.0f, 0.0f, 1.0f);
-	return minHz + r * (maxHz - minHz);
+	return minHz + customRateToUnit(modFXRate) * (maxHz - minHz);
 }
 } // namespace
 
@@ -416,7 +429,7 @@ void ModFXProcessor::processTape(std::span<StereoSample> buffer, int32_t modFXRa
 	}
 
 	// Depth (0..1) -> variable wow & flutter pitch excursion
-	float depth = std::clamp(static_cast<float>(modFXDepth) / static_cast<float>(ONE_Q31), 0.0f, 1.0f);
+	float depth = customDepthToUnit(modFXDepth);
 	// Rate -> wow 0.35..2.8 Hz, flutter 7.37x wow
 	float wowHz = rateToHz(modFXRate, 0.35f, 2.8f);
 	float flutterHz = wowHz * 7.37f;
@@ -519,7 +532,7 @@ void ModFXProcessor::processVinyl(std::span<StereoSample> buffer, int32_t modFXR
 	}
 
 	// Depth -> Crackle & Pop density/level
-	float crackleLevel = std::clamp(static_cast<float>(modFXDepth) / static_cast<float>(ONE_Q31), 0.0f, 1.0f);
+	float crackleLevel = customDepthToUnit(modFXDepth);
 	// Rate -> Turntable warp speed (0.45 .. 1.8 Hz) + crackle density multiplier
 	float warpHz = rateToHz(modFXRate, 0.45f, 1.8f);
 	float warpInc = kTwoPi * warpHz / static_cast<float>(kSampleRate);
@@ -626,7 +639,7 @@ void ModFXProcessor::processWidener(std::span<StereoSample> buffer, int32_t modF
 		}
 	}
 
-	float width = std::clamp(static_cast<float>(modFXDepth) / static_cast<float>(ONE_Q31), 0.0f, 1.0f);
+	float width = customDepthToUnit(modFXDepth);
 	float lfoHz = rateToHz(modFXRate, 0.15f, 1.5f);
 	float lfoInc = kTwoPi * lfoHz / static_cast<float>(kSampleRate);
 	float delayParam = unpatchedToUnit(getEffFeedback(unpatchedParams));
@@ -679,7 +692,7 @@ void ModFXProcessor::processWidener(std::span<StereoSample> buffer, int32_t modF
 void ModFXProcessor::processAutoWah(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
                                     UnpatchedParamSet* unpatchedParams) {
 	// Depth -> envelope sweep amount
-	float sens = std::clamp(static_cast<float>(modFXDepth) / static_cast<float>(ONE_Q31), 0.0f, 1.0f);
+	float sens = customDepthToUnit(modFXDepth);
 	// Rate -> envelope attack/release speed
 	float speed = rateToHz(modFXRate, 0.0f, 1.0f);
 	float attCoeff = 0.008f + speed * 0.045f;
@@ -721,7 +734,7 @@ void ModFXProcessor::processAutoWah(std::span<StereoSample> buffer, int32_t modF
 void ModFXProcessor::processTransient(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
                                       UnpatchedParamSet* unpatchedParams) {
 	// Depth -> attack punch (+0..+12 dB equivalent)
-	float punch = std::clamp(static_cast<float>(modFXDepth) / static_cast<float>(ONE_Q31), 0.0f, 1.0f);
+	float punch = customDepthToUnit(modFXDepth);
 	// Feedback -> sustain trim/boost (-0.8 .. +1.2)
 	float sustParam = unpatchedToUnit(getEffFeedback(unpatchedParams));
 	float sustainAmt = (sustParam - 0.5f) * 2.0f;
@@ -765,7 +778,7 @@ void ModFXProcessor::processTransient(std::span<StereoSample> buffer, int32_t mo
 void ModFXProcessor::processLofiCrush(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
                                       UnpatchedParamSet* unpatchedParams) {
 	// Depth -> companded bit reduction (16-bit down to 4-bit)
-	float crush = std::clamp(static_cast<float>(modFXDepth) / static_cast<float>(ONE_Q31), 0.0f, 1.0f);
+	float crush = customDepthToUnit(modFXDepth);
 	// Rate -> sample-rate reduction (44.1 kHz down to ~1.8 kHz)
 	float srrParam = rateToHz(modFXRate, 0.0f, 1.0f);
 	float stepRate = 1.0f - srrParam * 0.955f; // phase increment per sample in (0.045 .. 1.0]
@@ -864,7 +877,7 @@ void ModFXProcessor::processRotary(std::span<StereoSample> buffer, int32_t modFX
 		}
 	}
 
-	float depth = std::clamp(static_cast<float>(modFXDepth) / static_cast<float>(ONE_Q31), 0.0f, 1.0f);
+	float depth = customDepthToUnit(modFXDepth);
 	float micWidth = unpatchedToUnit(getEffOffset(unpatchedParams));
 	float driveNorm = unpatchedToUnit(getEffFeedback(unpatchedParams));
 	float drive = 1.0f + driveNorm * 3.0f;
@@ -989,7 +1002,7 @@ void ModFXProcessor::processSatFuzz(std::span<StereoSample> buffer, int32_t modF
 	}
 	const float offsetNorm = unpatchedToUnit(getEffOffset(unpatchedParams));
 	const float fbkNorm = unpatchedToUnit(getEffFeedback(unpatchedParams));
-	const float depthNorm = std::clamp(static_cast<float>(modFXDepth) / static_cast<float>(ONE_Q31), 0.0f, 1.0f);
+	const float depthNorm = customDepthToUnit(modFXDepth);
 	const float rateNorm = std::clamp(rateToHz(modFXRate, 0.0f, 1.0f), 0.0f, 1.0f);
 
 	deluge::dsp::satfuzz::processStereo(reinterpret_cast<int32_t*>(buffer.data()), static_cast<int32_t>(buffer.size()),
@@ -1003,7 +1016,7 @@ void ModFXProcessor::processRoyksoppFX(ModFXType type, std::span<StereoSample> b
 	}
 	const float offsetNorm = unpatchedToUnit(getEffOffset(unpatchedParams));
 	const float fbkNorm = unpatchedToUnit(getEffFeedback(unpatchedParams));
-	const float depthNorm = std::clamp(static_cast<float>(modFXDepth) / static_cast<float>(ONE_Q31), 0.0f, 1.0f);
+	const float depthNorm = customDepthToUnit(modFXDepth);
 	const float rateNorm = std::clamp(rateToHz(modFXRate, 0.0f, 1.0f), 0.0f, 1.0f);
 	auto* data = reinterpret_cast<int32_t*>(buffer.data());
 	const int32_t frames = static_cast<int32_t>(buffer.size());
@@ -1045,7 +1058,7 @@ void ModFXProcessor::processTychoFX(ModFXType type, std::span<StereoSample> buff
 	}
 	const float offsetNorm = unpatchedToUnit(getEffOffset(unpatchedParams));
 	const float fbkNorm = unpatchedToUnit(getEffFeedback(unpatchedParams));
-	const float depthNorm = std::clamp(static_cast<float>(modFXDepth) / static_cast<float>(ONE_Q31), 0.0f, 1.0f);
+	const float depthNorm = customDepthToUnit(modFXDepth);
 	const float rateNorm = std::clamp(rateToHz(modFXRate, 0.0f, 1.0f), 0.0f, 1.0f);
 	auto* data = reinterpret_cast<int32_t*>(buffer.data());
 	const int32_t frames = static_cast<int32_t>(buffer.size());
@@ -1079,7 +1092,7 @@ void ModFXProcessor::processWestCoastFX(ModFXType type, std::span<StereoSample> 
 	}
 	const float offsetNorm = unpatchedToUnit(getEffOffset(unpatchedParams));
 	const float fbkNorm = unpatchedToUnit(getEffFeedback(unpatchedParams));
-	const float depthNorm = std::clamp(static_cast<float>(modFXDepth) / static_cast<float>(ONE_Q31), 0.0f, 1.0f);
+	const float depthNorm = customDepthToUnit(modFXDepth);
 	const float rateNorm = std::clamp(rateToHz(modFXRate, 0.0f, 1.0f), 0.0f, 1.0f);
 	auto* data = reinterpret_cast<int32_t*>(buffer.data());
 	const int32_t frames = static_cast<int32_t>(buffer.size());
@@ -1102,7 +1115,7 @@ void ModFXProcessor::processDubstepFX(ModFXType type, std::span<StereoSample> bu
 	}
 	const float offsetNorm = unpatchedToUnit(getEffOffset(unpatchedParams));
 	const float fbkNorm = unpatchedToUnit(getEffFeedback(unpatchedParams));
-	const float depthNorm = std::clamp(static_cast<float>(modFXDepth) / static_cast<float>(ONE_Q31), 0.0f, 1.0f);
+	const float depthNorm = customDepthToUnit(modFXDepth);
 	const float rateNorm = std::clamp(rateToHz(modFXRate, 0.0f, 1.0f), 0.0f, 1.0f);
 	auto* data = reinterpret_cast<int32_t*>(buffer.data());
 	const int32_t frames = static_cast<int32_t>(buffer.size());
@@ -1156,7 +1169,7 @@ void ModFXProcessor::processTapeStopFX(std::span<StereoSample> buffer, int32_t m
 	}
 	const float offsetNorm = unpatchedToUnit(getEffOffset(unpatchedParams));
 	const float fbkNorm = unpatchedToUnit(getEffFeedback(unpatchedParams));
-	const float depthNorm = std::clamp(static_cast<float>(modFXDepth) / static_cast<float>(ONE_Q31), 0.0f, 1.0f);
+	const float depthNorm = customDepthToUnit(modFXDepth);
 	const float rateNorm = std::clamp(rateToHz(modFXRate, 0.0f, 1.0f), 0.0f, 1.0f);
 	auto* data = reinterpret_cast<int32_t*>(buffer.data());
 	const int32_t frames = static_cast<int32_t>(buffer.size());
@@ -1174,7 +1187,7 @@ void ModFXProcessor::processPedalFX(ModFXType type, std::span<StereoSample> buff
 	}
 	const float offsetNorm = unpatchedToUnit(getEffOffset(unpatchedParams));
 	const float fbkNorm = unpatchedToUnit(getEffFeedback(unpatchedParams));
-	const float depthNorm = std::clamp(static_cast<float>(modFXDepth) / static_cast<float>(ONE_Q31), 0.0f, 1.0f);
+	const float depthNorm = customDepthToUnit(modFXDepth);
 	const float rateNorm = std::clamp(rateToHz(modFXRate, 0.0f, 1.0f), 0.0f, 1.0f);
 	auto* data = reinterpret_cast<int32_t*>(buffer.data());
 	const int32_t frames = static_cast<int32_t>(buffer.size());

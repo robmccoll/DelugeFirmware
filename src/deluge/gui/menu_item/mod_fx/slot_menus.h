@@ -7,6 +7,7 @@
 #include "gui/ui/sound_editor.h"
 #include "model/mod_controllable/mod_controllable_audio.h"
 #include "util/functions.h"
+#include <cmath>
 
 namespace deluge::gui::menu_item::mod_fx {
 
@@ -60,13 +61,26 @@ public:
 			      : (kind_ == SlotParamKind::OFFSET) ? mca->modFX3Offset_
 			                                         : mca->modFX3Feedback_;
 		}
-		if (kind_ != SlotParamKind::DEPTH) {
-			int64_t norm = (static_cast<int64_t>(raw) + 2147483648LL) * 50LL;
-			this->setValue(static_cast<int32_t>(norm >> 32));
+		if (kind_ == SlotParamKind::DEPTH) {
+			// Match ModFX 1 unmodulated GLOBAL_MOD_FX_DEPTH range: [0 .. 1,052,266,988]
+			constexpr double kDepthMax = 1052266988.0;
+			int32_t v = static_cast<int32_t>(std::lround(std::clamp(static_cast<double>(raw) / kDepthMax, 0.0, 1.0) * 50.0));
+			this->setValue(std::clamp<int32_t>(v, 0, 50));
+		}
+		else if (kind_ == SlotParamKind::RATE) {
+			// Match ModFX 1 unmodulated GLOBAL_MOD_FX_RATE exponential range (16 octaves centered at 121,739)
+			if (raw <= 475) {
+				this->setValue(0);
+			}
+			else {
+				const double octaves = std::log2(static_cast<double>(raw) / 121739.0); // -8..+8
+				int32_t v = static_cast<int32_t>(std::lround(std::clamp((octaves + 8.0) / 16.0, 0.0, 1.0) * 50.0));
+				this->setValue(std::clamp<int32_t>(v, 0, 50));
+			}
 		}
 		else {
-			int64_t norm = static_cast<int64_t>(std::max<int32_t>(0, raw)) * 50LL;
-			this->setValue(static_cast<int32_t>(norm >> 31));
+			int64_t norm = (static_cast<int64_t>(raw) + 2147483648LL) * 50LL;
+			this->setValue(static_cast<int32_t>(norm >> 32));
 		}
 	}
 
@@ -74,11 +88,17 @@ public:
 		auto* mca = soundEditor.currentModControllable;
 		int32_t v = this->getValue();
 		int32_t raw = 0;
-		if (kind_ != SlotParamKind::DEPTH) {
-			raw = static_cast<int32_t>((static_cast<int64_t>(v) * 4294967295LL) / 50LL - 2147483648LL);
+		if (kind_ == SlotParamKind::DEPTH) {
+			// Match ModFX 1 unmodulated GLOBAL_MOD_FX_DEPTH range: [0 .. 1,052,266,988]
+			raw = static_cast<int32_t>((static_cast<int64_t>(std::clamp<int32_t>(v, 0, 50)) * 1052266988LL) / 50LL);
+		}
+		else if (kind_ == SlotParamKind::RATE) {
+			// Match ModFX 1 unmodulated GLOBAL_MOD_FX_RATE exponential curve: getFinalParameterValueExp(121739, adj)
+			const int32_t adj = static_cast<int32_t>(((static_cast<int64_t>(std::clamp<int32_t>(v, 0, 50)) - 25LL) * 1073741824LL) / 50LL);
+			raw = getFinalParameterValueExp(121739, adj);
 		}
 		else {
-			raw = static_cast<int32_t>((static_cast<int64_t>(v) * 2147483647LL) / 50LL);
+			raw = static_cast<int32_t>((static_cast<int64_t>(v) * 4294967295LL) / 50LL - 2147483648LL);
 		}
 		if (slotIndex_ == 1) {
 			if (kind_ == SlotParamKind::DEPTH) mca->modFX2Depth_ = raw;
