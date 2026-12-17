@@ -1042,6 +1042,12 @@ char const* fxTypeToString(ModFXType fxType) {
 		return "spectral";
 	case ModFXType::FREQ_SHIFT:
 		return "freqShift";
+	case ModFXType::OTT:
+		return "ott";
+	case ModFXType::DISPERSER:
+		return "disperser";
+	case ModFXType::VOWEL_COMB:
+		return "vowelComb";
 
 	default:
 		return "none";
@@ -1126,6 +1132,15 @@ ModFXType stringToFXType(char const* string) {
 	}
 	else if (!strcmp(string, "freqShift")) {
 		return ModFXType::FREQ_SHIFT;
+	}
+	else if (!strcmp(string, "ott")) {
+		return ModFXType::OTT;
+	}
+	else if (!strcmp(string, "disperser")) {
+		return ModFXType::DISPERSER;
+	}
+	else if (!strcmp(string, "vowelComb")) {
+		return ModFXType::VOWEL_COMB;
 	}
 	else {
 		return ModFXType::NONE;

@@ -132,6 +132,10 @@ void ModFXProcessor::processModFX(std::span<StereoSample> buffer, const ModFXTyp
 			processWestCoastFX(modFXType, buffer, modFXRate, modFXDepth, unpatchedParams);
 			return;
 		}
+		if (modFXType == ModFXType::OTT || modFXType == ModFXType::DISPERSER || modFXType == ModFXType::VOWEL_COMB) {
+			processDubstepFX(modFXType, buffer, modFXRate, modFXDepth, unpatchedParams);
+			return;
+		}
 
 		LFOType modFXLFOWaveType{};
 		int32_t modFXDelayOffset{};
@@ -194,6 +198,9 @@ void ModFXProcessor::processModFX(std::span<StereoSample> buffer, const ModFXTyp
 		case ModFXType::LPG:
 		case ModFXType::SPECTRAL:
 		case ModFXType::FREQ_SHIFT:
+		case ModFXType::OTT:
+		case ModFXType::DISPERSER:
+		case ModFXType::VOWEL_COMB:
 			break;
 		case ModFXType::DIMENSION:
 			processModFXBuffer<ModFXType::DIMENSION>(buffer, modFXRate, modFXDepth, modFXLFOWaveType, modFXDelayOffset,
@@ -1073,4 +1080,36 @@ void ModFXProcessor::processWestCoastFX(ModFXType type, std::span<StereoSample> 
 	else {
 		deluge::dsp::westcoast::processFreqShift(data, frames, freqShiftState, offsetNorm, depthNorm, fbkNorm, rateNorm);
 	}
+}
+
+void ModFXProcessor::processDubstepFX(ModFXType type, std::span<StereoSample> buffer, int32_t modFXRate,
+                                      int32_t modFXDepth, UnpatchedParamSet* unpatchedParams) {
+	if (buffer.empty()) {
+		return;
+	}
+	const float offsetNorm = unpatchedToUnit(getEffOffset(unpatchedParams));
+	const float fbkNorm = unpatchedToUnit(getEffFeedback(unpatchedParams));
+	const float depthNorm = std::clamp(static_cast<float>(modFXDepth) / static_cast<float>(ONE_Q31), 0.0f, 1.0f);
+	const float rateNorm = std::clamp(rateToHz(modFXRate, 0.0f, 1.0f), 0.0f, 1.0f);
+	auto* data = reinterpret_cast<int32_t*>(buffer.data());
+	const int32_t frames = static_cast<int32_t>(buffer.size());
+
+	if (type == ModFXType::OTT) {
+		deluge::dsp::dubstep::processOtt(data, frames, ottState, offsetNorm, depthNorm, fbkNorm, rateNorm);
+		return;
+	}
+	if (type == ModFXType::DISPERSER) {
+		deluge::dsp::dubstep::processDisperser(data, frames, disperserState, offsetNorm, depthNorm, fbkNorm, rateNorm);
+		return;
+	}
+	if (!modFXBuffer) {
+		setupBuffer();
+		if (!modFXBuffer) {
+			return;
+		}
+	}
+	float* ringL = reinterpret_cast<float*>(modFXBuffer);
+	float* ringR = ringL + kModFXBufferSize;
+	deluge::dsp::dubstep::processVowelComb(data, frames, ringL, ringR, kModFXBufferSize, vowelCombState, offsetNorm,
+	                                       depthNorm, fbkNorm, rateNorm);
 }

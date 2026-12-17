@@ -1209,7 +1209,7 @@ void GlobalEffectable::processFXForGlobalEffectable(std::span<StereoSample> buff
 	// seems kinda dumb
 	if (util::one_of(modFXTypeNow, {ModFXType::CHORUS_STEREO, ModFXType::CHORUS, ModFXType::FLANGER, ModFXType::WARBLE,
 	                                ModFXType::DIMENSION, ModFXType::TAPE, ModFXType::VINYL, ModFXType::WIDENER,
-	                                ModFXType::AUTOWAH, ModFXType::TRANSIENT, ModFXType::LOFI_CRUSH, ModFXType::ROTARY, ModFXType::SAT_FUZZ, ModFXType::VOCODER, ModFXType::PITCH_SHIFT, ModFXType::ENSEMBLE, ModFXType::GLUE_EQ, ModFXType::GLITCH_STUT, ModFXType::DRIFT, ModFXType::BLOOM, ModFXType::CAB_SIM, ModFXType::LPG, ModFXType::SPECTRAL, ModFXType::FREQ_SHIFT})) {
+	                                ModFXType::AUTOWAH, ModFXType::TRANSIENT, ModFXType::LOFI_CRUSH, ModFXType::ROTARY, ModFXType::SAT_FUZZ, ModFXType::VOCODER, ModFXType::PITCH_SHIFT, ModFXType::ENSEMBLE, ModFXType::GLUE_EQ, ModFXType::GLITCH_STUT, ModFXType::DRIFT, ModFXType::BLOOM, ModFXType::CAB_SIM, ModFXType::LPG, ModFXType::SPECTRAL, ModFXType::FREQ_SHIFT, ModFXType::OTT, ModFXType::DISPERSER, ModFXType::VOWEL_COMB})) {
 		modfx.setupBuffer();
 		disableGrain();
 	}
@@ -1260,6 +1260,9 @@ deluge::vector<std::string_view> getModNames() {
 	    l10n::getView(STRING_FOR_LPG),          //<
 	    l10n::getView(STRING_FOR_SPECTRAL),     //<
 	    l10n::getView(STRING_FOR_FREQ_SHIFT),   //<
+	    l10n::getView(STRING_FOR_OTT),          //<
+	    l10n::getView(STRING_FOR_DISPERSER),    //<
+	    l10n::getView(STRING_FOR_VOWEL_COMB),   //<
 	};
 }
 
@@ -1378,6 +1381,12 @@ const char* modFXToString(ModFXType type) {
 		return l10n::get(STRING_FOR_SPECTRAL);
 	case ModFXType::FREQ_SHIFT:
 		return l10n::get(STRING_FOR_FREQ_SHIFT);
+	case ModFXType::OTT:
+		return l10n::get(STRING_FOR_OTT);
+	case ModFXType::DISPERSER:
+		return l10n::get(STRING_FOR_DISPERSER);
+	case ModFXType::VOWEL_COMB:
+		return l10n::get(STRING_FOR_VOWEL_COMB);
 	default:
 		return l10n::get(STRING_FOR_DISABLED);
 	}
