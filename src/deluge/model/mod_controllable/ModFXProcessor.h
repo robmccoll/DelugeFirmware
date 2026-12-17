@@ -19,6 +19,7 @@
 #include "definitions_cxx.hpp"
 #include "dsp/saturation_fuzz.h"
 #include "dsp/royksopp_fx.h"
+#include "dsp/tycho_fx.h"
 #include "dsp/stereo_sample.h"
 #include "modulation/lfo.h"
 #include "util/containers.h"
@@ -67,6 +68,8 @@ class ModFXProcessor {
 	                    UnpatchedParamSet* unpatchedParams);
 	void processRoyksoppFX(ModFXType type, std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
 	                       UnpatchedParamSet* unpatchedParams);
+	void processTychoFX(ModFXType type, std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
+	                    UnpatchedParamSet* unpatchedParams);
 
 	uint32_t nextRand() {
 		fxRng ^= fxRng << 13;
@@ -151,6 +154,9 @@ public:
 	deluge::dsp::royksopp::EnsembleState ensembleState{};
 	deluge::dsp::royksopp::GlueEQState glueEQState{};
 	deluge::dsp::royksopp::GlitchState glitchState{};
+	deluge::dsp::tycho::DriftState driftState{};
+	deluge::dsp::tycho::BloomState bloomState{};
+	deluge::dsp::tycho::CabSimState cabSimState{};
 	uint32_t fxRng{0x12345678u};
 	int32_t curModFXOffsetMod{0};
 	int32_t curModFXFeedbackMod{0};

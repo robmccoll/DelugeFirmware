@@ -1030,6 +1030,12 @@ char const* fxTypeToString(ModFXType fxType) {
 		return "glueEQ";
 	case ModFXType::GLITCH_STUT:
 		return "glitchStut";
+	case ModFXType::DRIFT:
+		return "drift";
+	case ModFXType::BLOOM:
+		return "bloom";
+	case ModFXType::CAB_SIM:
+		return "cabSim";
 
 	default:
 		return "none";
@@ -1096,6 +1102,15 @@ ModFXType stringToFXType(char const* string) {
 	}
 	else if (!strcmp(string, "glitchStut")) {
 		return ModFXType::GLITCH_STUT;
+	}
+	else if (!strcmp(string, "drift")) {
+		return ModFXType::DRIFT;
+	}
+	else if (!strcmp(string, "bloom")) {
+		return ModFXType::BLOOM;
+	}
+	else if (!strcmp(string, "cabSim")) {
+		return ModFXType::CAB_SIM;
 	}
 	else {
 		return ModFXType::NONE;
