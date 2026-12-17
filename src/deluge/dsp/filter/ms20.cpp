@@ -56,6 +56,7 @@ q31_t MS20Filter::setConfig(q31_t frequency, q31_t resonance, FilterMode mode, q
 	q31_t s1 = state.s1;
 	q31_t s2 = state.s2;
 	q31_t fb = state.fb;
+	q31_t out = 0;
 
 	// 2x oversampled TPT Sallen-Key LPF
 	for (int32_t pass = 0; pass < 2; pass++) {
@@ -73,6 +74,7 @@ q31_t MS20Filter::setConfig(q31_t frequency, q31_t resonance, FilterMode mode, q
 		q31_t scaled = (multiply_32x32_rshift32(bp, resGain) << 2)
 		               + (multiply_32x32_rshift32(bp, driveAmt) >> 1);
 		fb = ms20DiodeClip(scaled);
+		out = y2;
 	}
 
 	state.s1 = s1;
@@ -80,7 +82,7 @@ q31_t MS20Filter::setConfig(q31_t frequency, q31_t resonance, FilterMode mode, q
 	state.fb = fb;
 
 	// Compensate for inputScale (0.5x -> 1.0x) with gentle output saturation
-	return getTanHUnknown(lshiftAndSaturate<1>(s2), 2);
+	return getTanHUnknown(lshiftAndSaturate<1>(out), 2);
 }
 
 [[gnu::always_inline]] inline q31_t MS20Filter::stepHPF(q31_t input, MS20State& state) {

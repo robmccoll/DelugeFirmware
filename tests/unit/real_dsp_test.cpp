@@ -48,11 +48,15 @@ static std::vector<q31_t> makeSine(size_t n, double freqHz, double amp = 0.25) {
 
 static void testMS20Real() {
 	MS20Filter f;
-	// High cutoff LPF passes 200 Hz louder than 10 kHz when cutoff is mid-low
+	// Deluge's curveFrequency() expects input in [0 .. ONE_Q31 >> 5] (~0.03125 * ONE_Q31).
+	// 0.001 * ONE_Q31 ~= 1.46 kHz cutoff (2x oversampled).
+	constexpr q31_t midLowFreq = static_cast<q31_t>(0.001 * ONE_Q31);
+	constexpr q31_t highOpenFreq = static_cast<q31_t>(0.03 * ONE_Q31);
+
 	f.resetFilter();
-	f.setConfig(ONE_Q31 / 8, ONE_Q31 / 4, FilterMode::MS20_LPF, 0, ONE_Q31 / 2);
-	auto lowL = makeSine(2048, 200.0);
-	auto highL = makeSine(2048, 10000.0);
+	f.setConfig(midLowFreq, ONE_Q31 / 8, FilterMode::MS20_LPF, 0, ONE_Q31 / 2);
+	auto lowL = makeSine(4096, 200.0);
+	auto highL = makeSine(4096, 10000.0);
 	f.doFilter(lowL.data(), lowL.data() + lowL.size(), 1);
 	double rmsLowLPF = rmsOf(lowL);
 	f.resetFilter();
@@ -60,28 +64,41 @@ static void testMS20Real() {
 	double rmsHighLPF = rmsOf(highL);
 	std::cout << "  MS20 LPF 200Hz=" << rmsLowLPF << " 10kHz=" << rmsHighLPF << "\n";
 	assert(std::isfinite(rmsLowLPF) && std::isfinite(rmsHighLPF));
+	assert(rmsLowLPF > rmsHighLPF * 10.0);
 
-	// HPF attenuates 80 Hz relative to 8 kHz
+	// Fully open LPF passes 10 kHz at near-passband level (regression test for returning y2 vs s2)
 	f.resetFilter();
-	f.setConfig(ONE_Q31 / 4, ONE_Q31 / 4, FilterMode::MS20_HPF, 0, ONE_Q31 / 2);
-	auto lowH = makeSine(2048, 80.0);
-	auto highH = makeSine(2048, 8000.0);
+	f.setConfig(highOpenFreq, 0, FilterMode::MS20_LPF, 0, ONE_Q31 / 2);
+	auto openHighL = makeSine(4096, 10000.0);
+	f.doFilter(openHighL.data(), openHighL.data() + openHighL.size(), 1);
+	double rmsOpenHighLPF = rmsOf(openHighL);
+	std::cout << "  MS20 LPF open 10kHz=" << rmsOpenHighLPF << "\n";
+	assert(std::isfinite(rmsOpenHighLPF) && rmsOpenHighLPF > 0.045);
+
+	// HPF attenuates 80 Hz strongly relative to 8 kHz at real ~1.46 kHz cutoff
+	f.resetFilter();
+	f.setConfig(midLowFreq, ONE_Q31 / 8, FilterMode::MS20_HPF, 0, ONE_Q31 / 2);
+	auto lowH = makeSine(4096, 80.0);
+	auto highH = makeSine(4096, 8000.0);
 	f.doFilter(lowH.data(), lowH.data() + lowH.size(), 1);
 	double rmsLowHPF = rmsOf(lowH);
 	f.resetFilter();
 	f.doFilter(highH.data(), highH.data() + highH.size(), 1);
 	double rmsHighHPF = rmsOf(highH);
 	std::cout << "  MS20 HPF 80Hz=" << rmsLowHPF << " 8kHz=" << rmsHighHPF << "\n";
+	assert(std::isfinite(rmsLowHPF) && std::isfinite(rmsHighHPF));
+	assert(rmsHighHPF > rmsLowHPF * 10.0);
 
 	// High resonance + diode drive stays finite and bounded (no NaN/overflow explosion)
 	f.resetFilter();
-	f.setConfig(ONE_Q31 / 3, ONE_Q31 - 1024, FilterMode::MS20_LPF, ONE_Q31 - 1, ONE_Q31 / 2);
+	f.setConfig(midLowFreq * 4, ONE_Q31 - 1024, FilterMode::MS20_LPF, ONE_Q31 - 1, ONE_Q31 / 2);
 	auto stereo = makeSine(4096, 440.0, 0.5);
 	f.doFilterStereo(stereo.data(), stereo.data() + stereo.size());
 	double rmsRes = rmsOf(stereo);
 	assert(std::isfinite(rmsRes) && rmsRes > 0.01 && rmsRes < 1.0);
 
 	std::cout << "PASS: testMS20Real (LPF low/high=" << rmsLowLPF << "/" << rmsHighLPF
+	          << ", open10k=" << rmsOpenHighLPF
 	          << ", HPF low/high=" << rmsLowHPF << "/" << rmsHighHPF << ", satRms=" << rmsRes << ")\n";
 }
 
@@ -131,9 +148,9 @@ static void testMorphReal() {
 	MorphFilter m;
 	// Morph = minimum (LP) passes low freqs louder than high freqs
 	m.resetFilter();
-	m.setConfig(ONE_Q31 / 6, ONE_Q31 >> 3, FilterMode::MORPH, 0, ONE_Q31 / 2);
-	auto lpLow = makeSine(2048, 200.0);
-	auto lpHigh = makeSine(2048, 10000.0);
+	m.setConfig(static_cast<q31_t>(0.001 * ONE_Q31), ONE_Q31 >> 3, FilterMode::MORPH, 0, ONE_Q31 / 2);
+	auto lpLow = makeSine(4096, 200.0);
+	auto lpHigh = makeSine(4096, 10000.0);
 	m.doFilter(lpLow.data(), lpLow.data() + lpLow.size(), 1);
 	double rLpLow = rmsOf(lpLow);
 	m.resetFilter();
@@ -143,9 +160,9 @@ static void testMorphReal() {
 
 	// Morph = HP region (~ +ONE_Q31/3) passes high freqs louder than low freqs
 	m.resetFilter();
-	m.setConfig(ONE_Q31 / 6, ONE_Q31 >> 3, FilterMode::MORPH, (ONE_Q31 / 3) * 2, ONE_Q31 / 2);
-	auto hpLow = makeSine(2048, 80.0);
-	auto hpHigh = makeSine(2048, 10000.0);
+	m.setConfig(static_cast<q31_t>(0.001 * ONE_Q31), ONE_Q31 >> 3, FilterMode::MORPH, (ONE_Q31 / 3) * 2, ONE_Q31 / 2);
+	auto hpLow = makeSine(4096, 80.0);
+	auto hpHigh = makeSine(4096, 10000.0);
 	m.doFilter(hpLow.data(), hpLow.data() + hpLow.size(), 1);
 	double rHpLow = rmsOf(hpLow);
 	m.resetFilter();
@@ -157,7 +174,7 @@ static void testMorphReal() {
 	m.resetFilter();
 	for (int step = 0; step < 5; step++) {
 		q31_t morphVal = static_cast<q31_t>((static_cast<int64_t>(step) * ONE_Q31) / 4);
-		m.setConfig(ONE_Q31 / 4, ONE_Q31 / 2, FilterMode::MORPH, morphVal, ONE_Q31 / 2);
+		m.setConfig(static_cast<q31_t>(0.002 * ONE_Q31), ONE_Q31 / 2, FilterMode::MORPH, morphVal, ONE_Q31 / 2);
 		auto st = makeSine(1024, 1000.0, 0.35);
 		m.doFilterStereo(st.data(), st.data() + st.size());
 		double r = rmsOf(st);
