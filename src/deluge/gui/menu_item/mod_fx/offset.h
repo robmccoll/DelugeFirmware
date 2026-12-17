@@ -30,7 +30,7 @@ public:
 		return (
 		    util::one_of(modControllable->getModFXType(), {ModFXType::CHORUS, ModFXType::CHORUS_STEREO,
 		                                                   ModFXType::GRAIN, ModFXType::WARBLE, ModFXType::DIMENSION, ModFXType::TAPE, ModFXType::VINYL, ModFXType::WIDENER,
-		                                                   ModFXType::AUTOWAH, ModFXType::TRANSIENT, ModFXType::LOFI_CRUSH, ModFXType::ROTARY}));
+		                                                   ModFXType::AUTOWAH, ModFXType::TRANSIENT, ModFXType::LOFI_CRUSH, ModFXType::ROTARY, ModFXType::SAT_FUZZ}));
 	}
 	[[nodiscard]] std::string_view getName() const override {
 		return modfx::getParamName(soundEditor.currentModControllable->getModFXType(), ModFXParam::OFFSET);

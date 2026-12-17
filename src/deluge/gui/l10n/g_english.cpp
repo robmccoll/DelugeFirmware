@@ -1051,6 +1051,7 @@ PLACE_SDRAM_DATA Language english{
         {STRING_FOR_TRANSIENT, "Transient"},
         {STRING_FOR_LOFI_CRUSH, "LoFiCrush"},
         {STRING_FOR_ROTARY, "Rotary"},
+        {STRING_FOR_SAT_FUZZ, "SatFuzz"},
         {STRING_FOR_CYCLE, "Cycle"},
         {STRING_FOR_ENV_CYCLE_MENU_TITLE, "Env {} cycle"},
         {STRING_FOR_MS20, "MS-20"},

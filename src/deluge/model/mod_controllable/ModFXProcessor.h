@@ -17,6 +17,7 @@
 #pragma once
 
 #include "definitions_cxx.hpp"
+#include "dsp/saturation_fuzz.h"
 #include "dsp/stereo_sample.h"
 #include "modulation/lfo.h"
 #include "util/containers.h"
@@ -61,6 +62,8 @@ class ModFXProcessor {
 	                      UnpatchedParamSet* unpatchedParams);
 	void processRotary(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
 	                   UnpatchedParamSet* unpatchedParams);
+	void processSatFuzz(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
+	                    UnpatchedParamSet* unpatchedParams);
 
 	uint32_t nextRand() {
 		fxRng ^= fxRng << 13;
@@ -139,6 +142,7 @@ public:
 	float rotaryCrossLp{0.0f};
 	float rotaryHornRearLpL{0.0f};
 	float rotaryHornRearLpR{0.0f};
+	deluge::dsp::satfuzz::SatFuzzState satFuzzState{};
 	uint32_t fxRng{0x12345678u};
 	int32_t curModFXOffsetMod{0};
 	int32_t curModFXFeedbackMod{0};

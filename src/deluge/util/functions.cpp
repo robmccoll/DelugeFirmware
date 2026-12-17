@@ -1018,6 +1018,8 @@ char const* fxTypeToString(ModFXType fxType) {
 		return "lofiCrush";
 	case ModFXType::ROTARY:
 		return "rotary";
+	case ModFXType::SAT_FUZZ:
+		return "satFuzz";
 
 	default:
 		return "none";
@@ -1066,6 +1068,9 @@ ModFXType stringToFXType(char const* string) {
 	}
 	else if (!strcmp(string, "rotary")) {
 		return ModFXType::ROTARY;
+	}
+	else if (!strcmp(string, "satFuzz")) {
+		return ModFXType::SAT_FUZZ;
 	}
 	else {
 		return ModFXType::NONE;
