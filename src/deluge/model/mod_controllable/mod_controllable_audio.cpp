@@ -157,6 +157,10 @@ void ModControllableAudio::initParams(ParamManager* paramManager) {
 	unpatchedParams->params[params::UNPATCHED_GATE_ATTACK].setCurrentValueBasicForSetup(-2147483648);
 	unpatchedParams->params[params::UNPATCHED_GATE_RELEASE].setCurrentValueBasicForSetup(0);
 	unpatchedParams->params[params::UNPATCHED_BUS_FOLD].setCurrentValueBasicForSetup(-2147483648);
+	unpatchedParams->params[params::UNPATCHED_SEND_1].setCurrentValueBasicForSetup(-2147483648);
+	unpatchedParams->params[params::UNPATCHED_SEND_2].setCurrentValueBasicForSetup(-2147483648);
+	unpatchedParams->params[params::UNPATCHED_SEND_3].setCurrentValueBasicForSetup(-2147483648);
+	unpatchedParams->params[params::UNPATCHED_SEND_4].setCurrentValueBasicForSetup(-2147483648);
 }
 
 bool ModControllableAudio::hasBassAdjusted(ParamManager* paramManager) {
@@ -629,6 +633,14 @@ void ModControllableAudio::writeParamAttributesToFile(Serializer& writer, ParamM
 	                                       valuesForOverride);
 	unpatchedParams->writeParamAsAttribute(writer, "busWaveFold", params::UNPATCHED_BUS_FOLD, writeAutomation, false,
 	                                       valuesForOverride);
+	unpatchedParams->writeParamAsAttribute(writer, "fxSend1", params::UNPATCHED_SEND_1, writeAutomation, false,
+	                                       valuesForOverride);
+	unpatchedParams->writeParamAsAttribute(writer, "fxSend2", params::UNPATCHED_SEND_2, writeAutomation, false,
+	                                       valuesForOverride);
+	unpatchedParams->writeParamAsAttribute(writer, "fxSend3", params::UNPATCHED_SEND_3, writeAutomation, false,
+	                                       valuesForOverride);
+	unpatchedParams->writeParamAsAttribute(writer, "fxSend4", params::UNPATCHED_SEND_4, writeAutomation, false,
+	                                       valuesForOverride);
 
 	unpatchedParams->writeParamAsAttribute(writer, "arpeggiatorGate", params::UNPATCHED_ARP_GATE, writeAutomation);
 	unpatchedParams->writeParamAsAttribute(writer, "noteProbability", params::UNPATCHED_NOTE_PROBABILITY,
@@ -763,6 +775,22 @@ bool ModControllableAudio::readParamTagFromFile(Deserializer& reader, char const
 	else if (!strcmp(tagName, "busWaveFold")) {
 		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_BUS_FOLD, readAutomationUpToPos);
 		reader.exitTag("busWaveFold");
+	}
+	else if (!strcmp(tagName, "fxSend1")) {
+		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_SEND_1, readAutomationUpToPos);
+		reader.exitTag("fxSend1");
+	}
+	else if (!strcmp(tagName, "fxSend2")) {
+		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_SEND_2, readAutomationUpToPos);
+		reader.exitTag("fxSend2");
+	}
+	else if (!strcmp(tagName, "fxSend3")) {
+		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_SEND_3, readAutomationUpToPos);
+		reader.exitTag("fxSend3");
+	}
+	else if (!strcmp(tagName, "fxSend4")) {
+		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_SEND_4, readAutomationUpToPos);
+		reader.exitTag("fxSend4");
 	}
 
 	// Arpeggiator stuff

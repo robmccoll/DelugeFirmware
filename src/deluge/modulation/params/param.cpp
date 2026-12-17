@@ -322,6 +322,10 @@ char const* getParamDisplayName(Kind kind, int32_t p) {
 		    [UNPATCHED_GATE_ATTACK] = STRING_FOR_ATTACK,
 		    [UNPATCHED_GATE_RELEASE] = STRING_FOR_RELEASE,
 		    [UNPATCHED_BUS_FOLD] = STRING_FOR_WAVEFOLD,
+		    [UNPATCHED_SEND_1] = STRING_FOR_FX_SEND_1,
+		    [UNPATCHED_SEND_2] = STRING_FOR_FX_SEND_2,
+		    [UNPATCHED_SEND_3] = STRING_FOR_FX_SEND_3,
+		    [UNPATCHED_SEND_4] = STRING_FOR_FX_SEND_4,
 		    [UNPATCHED_ARP_GATE] = STRING_FOR_ARP_GATE_MENU_TITLE,
 		    [UNPATCHED_ARP_RHYTHM] = STRING_FOR_ARP_RHYTHM_MENU_TITLE,
 		    [UNPATCHED_ARP_SEQUENCE_LENGTH] = STRING_FOR_ARP_SEQUENCE_LENGTH_MENU_TITLE,
@@ -570,6 +574,18 @@ constexpr char const* paramNameForFileConst(Kind const kind, ParamType const par
 
 		case UNPATCHED_BUS_FOLD:
 			return "busWaveFold";
+
+		case UNPATCHED_SEND_1:
+			return "fxSend1";
+
+		case UNPATCHED_SEND_2:
+			return "fxSend2";
+
+		case UNPATCHED_SEND_3:
+			return "fxSend3";
+
+		case UNPATCHED_SEND_4:
+			return "fxSend4";
 
 		case UNPATCHED_ARP_GATE:
 			return "arpGate";
