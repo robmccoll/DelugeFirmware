@@ -662,6 +662,19 @@ PLACE_SDRAM_BSS UnpatchedParam bitcrushMenu{STRING_FOR_BITCRUSH, params::UNPATCH
 PLACE_SDRAM_BSS patched_param::Integer foldMenu{STRING_FOR_WAVEFOLD, STRING_FOR_WAVEFOLD, params::LOCAL_FOLD,
                                                 RenderingStyle::BAR};
 PLACE_SDRAM_BSS UnpatchedParam busFoldMenu{STRING_FOR_WAVEFOLD, params::UNPATCHED_BUS_FOLD, RenderingStyle::BAR};
+PLACE_SDRAM_BSS UnpatchedParam fxSend1Menu{STRING_FOR_FX_SEND_1, params::UNPATCHED_SEND_1, RenderingStyle::BAR};
+PLACE_SDRAM_BSS UnpatchedParam fxSend2Menu{STRING_FOR_FX_SEND_2, params::UNPATCHED_SEND_2, RenderingStyle::BAR};
+PLACE_SDRAM_BSS UnpatchedParam fxSend3Menu{STRING_FOR_FX_SEND_3, params::UNPATCHED_SEND_3, RenderingStyle::BAR};
+PLACE_SDRAM_BSS UnpatchedParam fxSend4Menu{STRING_FOR_FX_SEND_4, params::UNPATCHED_SEND_4, RenderingStyle::BAR};
+PLACE_SDRAM_BSS HorizontalMenu fxSendsMenu{
+    STRING_FOR_FX_SEND_1,
+    {
+        &fxSend1Menu,
+        &fxSend2Menu,
+        &fxSend3Menu,
+        &fxSend4Menu,
+    },
+};
 
 // Noise Gate --------------------------------------------------------------------------------
 PLACE_SDRAM_BSS UnpatchedParam gateThresholdMenu{STRING_FOR_THRESHOLD, params::UNPATCHED_GATE_THRESHOLD,
@@ -888,6 +901,7 @@ PLACE_SDRAM_BSS HorizontalMenu globalDistortionMenu{
 PLACE_SDRAM_BSS Submenu globalFXMenu{
     STRING_FOR_FX,
     {
+        &fxSendsMenu,
         &globalEQMenu,
         &globalDelayMenu,
         &globalReverbMenu,

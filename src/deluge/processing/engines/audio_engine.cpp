@@ -827,12 +827,20 @@ q31_t getInputMonitoringGain(uint32_t offset) {
 	                          / kInputMonitoringFadeInSamples);
 }
 
+deluge::dsp::sends::SendBusMatrix gSendBuses{};
+SendBusProcessCallback sendBusProcessor{nullptr};
+
+void setSendBusProcessor(SendBusProcessCallback cb) {
+	sendBusProcessor = cb;
+}
+
 void renderAudio(size_t numSamples) {
 	std::span renderingBuffer{renderingMemory.data(), numSamples};
 	std::span reverbBuffer{reverbMemory.data(), numSamples};
 
 	memset(&renderingMemory, 0, renderingBuffer.size_bytes());
 	memset(&reverbMemory, 0, reverbBuffer.size_bytes());
+	gSendBuses.beginBlock(static_cast<int32_t>(numSamples));
 
 	if (sideChainHitPending != 0) {
 		timeLastSideChainHit = audioSampleTimer;
@@ -847,6 +855,12 @@ void renderAudio(size_t numSamples) {
 	}
 
 	renderReverb(numSamples);
+	gSendBuses.renderAndMixToMaster(reinterpret_cast<int32_t*>(renderingBuffer.data()), static_cast<int32_t>(numSamples),
+	                                [](int32_t b, int32_t* lr, int32_t n) {
+		                                if (sendBusProcessor) {
+			                                sendBusProcessor(b, lr, n);
+		                                }
+	                                });
 
 	renderSamplePreview(numSamples);
 

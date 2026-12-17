@@ -20,6 +20,7 @@
 #include "OSLikeStuff/scheduler_api.h"
 #include "definitions_cxx.hpp"
 #include "dsp/compressor/rms_feedback.h"
+#include "dsp/send_bus_matrix.h"
 #include "dsp/envelope_follower/absolute_value.h"
 #include "memory/fast_allocator.h"
 #include "memory/object_pool.h"
@@ -250,4 +251,9 @@ bool allowedToStartVoice();
 void cancelScheduledGates(uint8_t gateMask, const InterruptsDisabled&);
 /// Called from the MIDI/gate timer ISR. Sends any MIDI/gate output which is due and re-arms the timer for the rest
 void midiGateOutputTimerFired();
+
+/// Fixed 4-bus FX Send/Return matrix (FX1..FX4)
+extern deluge::dsp::sends::SendBusMatrix gSendBuses;
+using SendBusProcessCallback = void (*)(int32_t busIdx, int32_t* interleavedLR, int32_t numFrames);
+void setSendBusProcessor(SendBusProcessCallback cb);
 } // namespace AudioEngine

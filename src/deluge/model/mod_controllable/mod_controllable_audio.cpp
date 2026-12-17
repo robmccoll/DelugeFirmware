@@ -457,6 +457,17 @@ void ModControllableAudio::processSRRAndBitcrushing(std::span<StereoSample> buff
 	else {
 		sampleRateReductionOnLastTime = false;
 	}
+
+	// Fixed 4-bus FX Sends (per-clip UnpatchedParamSet levels, zero heap)
+	const float s1 = deluge::dsp::sends::unpatchedQ31ToUnit(unpatchedParams->getValue(params::UNPATCHED_SEND_1));
+	const float s2 = deluge::dsp::sends::unpatchedQ31ToUnit(unpatchedParams->getValue(params::UNPATCHED_SEND_2));
+	const float s3 = deluge::dsp::sends::unpatchedQ31ToUnit(unpatchedParams->getValue(params::UNPATCHED_SEND_3));
+	const float s4 = deluge::dsp::sends::unpatchedQ31ToUnit(unpatchedParams->getValue(params::UNPATCHED_SEND_4));
+	if (s1 > 0.001f || s2 > 0.001f || s3 > 0.001f || s4 > 0.001f) {
+		const float sends[deluge::dsp::sends::kNumSendBuses] = {s1, s2, s3, s4};
+		AudioEngine::gSendBuses.addSourceAllBuses(reinterpret_cast<const int32_t*>(buffer.data()),
+		                                          static_cast<int32_t>(buffer.size()), sends);
+	}
 }
 
 inline void ModControllableAudio::doEQ(bool doBass, bool doTreble, int32_t* inputL, int32_t* inputR, int32_t bassAmount,
