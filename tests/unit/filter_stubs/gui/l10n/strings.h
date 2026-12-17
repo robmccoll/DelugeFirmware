@@ -1,0 +1,20 @@
+#pragma once
+namespace deluge::l10n {
+enum class String {
+    STRING_FOR_12DB_LADDER_SHORT,
+    STRING_FOR_24DB_LADDER_SHORT,
+    STRING_FOR_DRIVE,
+    STRING_FOR_DRIVE_SHORT,
+    STRING_FOR_FM,
+    STRING_FOR_MS20_SHORT,
+    STRING_FOR_SVF_BAND_SHORT,
+    STRING_FOR_SVF_NOTCH_SHORT,
+    STRING_FOR_COMB_SHORT,
+    STRING_FOR_MORPH,
+    STRING_FOR_MORPH_SHORT,
+    STRING_FOR_HPLADDER_SHORT,
+    STRING_FOR_OFF,
+    STRING_FOR_NONE,
+};
+inline const char* get(String) { return ""; }
+}

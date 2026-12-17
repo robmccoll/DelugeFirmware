@@ -144,10 +144,110 @@ static void testRealStreamForwardReverseAndRange() {
 	std::cout << "PASS: testRealStreamForwardReverseAndRange\n";
 }
 
+
+static void testRealStereoCrossClusterAndUnloaded() {
+	// Stereo QOA frame size = 8 + (4*4*2) + (256*8*2) = 4136 bytes.
+	// 8 full frames = 8 * 4136 = 33088 bytes > 32768 cluster size!
+	// So frame 7 straddles the 32768-byte Cluster boundary!
+	constexpr uint32_t numFrames = 8;
+	constexpr uint32_t numSamples = numFrames * kQoaFrameLen;
+	constexpr uint32_t frameBytes = qoaFrameSizeBytes(2);
+	constexpr uint32_t fileBytes = kQoaFileHeaderSize + numFrames * frameBytes;
+	static_assert(fileBytes > Cluster::size, "Must span at least 2 clusters");
+	static_assert(fileBytes <= 2 * Cluster::size, "Fits in 2 clusters");
+
+	std::vector<uint8_t> fileBuf(fileBytes, 0);
+	writeBE32(fileBuf.data(), kQoaMagic);
+	writeBE32(fileBuf.data() + 4, numSamples);
+	for (uint32_t fr = 0; fr < numFrames; fr++) {
+		uint8_t* fp = fileBuf.data() + kQoaFileHeaderSize + fr * frameBytes;
+		uint64_t fhdr = (uint64_t(2) << 56) | (uint64_t(44100) << 32) | (uint64_t(kQoaFrameLen) << 16) | frameBytes;
+		writeBE64(fp, fhdr);
+		// LMS history (0) & weights for L and R
+		int16_t initW[4] = {0, 0, -8192, 16384};
+		for (int ch = 0; ch < 2; ch++) {
+			uint8_t* wptr = fp + 8 + ch * 16 + 8;
+			for (int i = 0; i < 4; i++) {
+				wptr[i * 2] = (uint8_t)((uint16_t)initW[i] >> 8);
+				wptr[i * 2 + 1] = (uint8_t)((uint16_t)initW[i] & 0xff);
+			}
+		}
+		uint8_t* sptr = fp + 8 + 32;
+		for (uint32_t s = 0; s < kQoaSlicesPerFrame; s++) {
+			for (int ch = 0; ch < 2; ch++) {
+				uint64_t sl = uint64_t((fr + s + ch) & 0x3) << 60;
+				for (int i = 0; i < 20; i++) {
+					sl |= uint64_t((fr * 3 + s + i + ch * 2) & 0x7) << (60 - 3 * (i + 1));
+				}
+				writeBE64(sptr + (s * 2 + ch) * 8, sl);
+			}
+		}
+	}
+
+	Cluster c0, c1;
+	c0.clusterIndex = 0;
+	c1.clusterIndex = 1;
+	std::memcpy(c0.data, fileBuf.data(), Cluster::size);
+	std::memcpy(c1.data, fileBuf.data() + Cluster::size, fileBytes - Cluster::size);
+
+	Sample sample;
+	sample.isQoa = true;
+	sample.lengthInSamples = numSamples;
+	sample.numChannels = 2;
+	sample.audioDataStartPosBytes = kQoaFileHeaderSize;
+	sample.audioDataLengthBytes = numFrames * frameBytes;
+	sample.qoaFileSizeBytes = fileBytes;
+	sample.qoaFrameSizeBytes = frameBytes;
+	sample.clusters.items.push_back(SampleCluster{&c0});
+	sample.clusters.items.push_back(SampleCluster{&c1});
+
+	// Decode the last 2 frames (straddling the 32768-byte cluster boundary) via qoaDecodeSampleRange
+	constexpr uint32_t testStart = (numFrames - 2) * kQoaFrameLen;
+	constexpr uint32_t testLen = 2 * kQoaFrameLen;
+	std::vector<int16_t> rangePcm(testLen * 2, 0);
+	uint32_t decoded = qoaDecodeSampleRange(&sample, testStart, testLen, rangePcm.data(), true);
+	assert(decoded == testLen);
+
+	// Stream forward across the frame & cluster boundary and verify bit-exact L/R match
+	Cluster* clusters[2]{&c0, &c1};
+	QoaStreamState st;
+	st.reset();
+	st.currentSamplePos = testStart;
+	for (uint32_t i = 0; i < testLen; i++) {
+		int16_t l = 0, r = 0;
+		assert(st.readNextSample(&sample, 2, 1, clusters, 1, 0, l, r));
+		assert(l == rangePcm[i * 2] && r == rangePcm[i * 2 + 1]);
+	}
+
+	// Out-of-bounds sample request must return false
+	int16_t l = 0, r = 0;
+	assert(!st.getSample(&sample, 2, numSamples, 1, clusters, 1, 0, l, r));
+	assert(!st.getSample(&sample, 2, numSamples + 500, 1, clusters, 1, 0, l, r));
+
+	// Stream reverse across the cluster boundary & frame boundary and verify bit-exact L/R match
+	st.reset();
+	st.currentSamplePos = numSamples - 1;
+	for (int32_t i = static_cast<int32_t>(testLen) - 1; i >= 0; i--) {
+		assert(st.readNextSample(&sample, 2, -1, clusters, 1, 0, l, r));
+		assert(l == rangePcm[i * 2] && r == rangePcm[i * 2 + 1]);
+	}
+
+	// Unloaded cluster 1 must return false cleanly when reading the tail frame
+	c1.loaded = false;
+	st.reset();
+	Cluster* clustersUnloaded[2]{&c0, &c1};
+	assert(!st.getSample(&sample, 2, numSamples - 10, 1, clustersUnloaded, 1, 0, l, r));
+	// While cluster 0 samples still decode cleanly
+	assert(st.getSample(&sample, 2, 100, 1, clustersUnloaded, 1, 0, l, r));
+
+	std::cout << "PASS: testRealStereoCrossClusterAndUnloaded\n";
+}
+
 int main() {
 	testRealParseQoaHeader();
 	testRealDecodeSliceChannel();
 	testRealStreamForwardReverseAndRange();
+	testRealStereoCrossClusterAndUnloaded();
 	std::cout << "ALL REAL qoa_decoder.cpp TESTS PASSED!\n";
 	return 0;
 }
