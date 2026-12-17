@@ -16,6 +16,7 @@
  */
 
 #include "processing/engines/audio_engine.h"
+#include "dsp/send_bus_ui.h"
 
 #include "chrono"
 #include "definitions.h"
@@ -828,7 +829,23 @@ q31_t getInputMonitoringGain(uint32_t offset) {
 }
 
 deluge::dsp::sends::SendBusMatrix gSendBuses{};
+PLACE_SDRAM_BSS deluge::dsp::sends::BusFXSlot gSendBusFX[deluge::dsp::sends::kNumSendBuses]{};
+deluge::dsp::sends::InspectOverlayState gSendInspectOverlay{};
+static bool gSendBusFXInited{false};
 SendBusProcessCallback sendBusProcessor{nullptr};
+
+static void defaultSendBusProcessor(int32_t busIdx, int32_t* interleavedLR, int32_t numFrames) {
+	if (!gSendBusFXInited) {
+		gSendBusFX[0].params = {deluge::dsp::sends::BusFXKind::BLOOM, 0.35f, 0.80f, 0.50f, 0.55f};
+		gSendBusFX[1].params = {deluge::dsp::sends::BusFXKind::TREMOLO, 0.45f, 0.85f, 0.85f, 0.45f};
+		gSendBusFX[2].params = {deluge::dsp::sends::BusFXKind::OTT, 0.25f, 0.75f, 0.50f, 0.50f};
+		gSendBusFX[3].params = {deluge::dsp::sends::BusFXKind::WHAMMY, 0.12f, 1.00f, 1.00f, 0.40f};
+		gSendBusFXInited = true;
+	}
+	if (busIdx >= 0 && busIdx < deluge::dsp::sends::kNumSendBuses) {
+		gSendBusFX[busIdx].process(interleavedLR, numFrames);
+	}
+}
 
 void setSendBusProcessor(SendBusProcessCallback cb) {
 	sendBusProcessor = cb;
@@ -859,6 +876,9 @@ void renderAudio(size_t numSamples) {
 	                                [](int32_t b, int32_t* lr, int32_t n) {
 		                                if (sendBusProcessor) {
 			                                sendBusProcessor(b, lr, n);
+		                                }
+		                                else {
+			                                defaultSendBusProcessor(b, lr, n);
 		                                }
 	                                });
 
