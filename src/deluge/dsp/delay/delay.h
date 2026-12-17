@@ -25,6 +25,13 @@
 #include <cstdint>
 #include <span>
 
+enum class DelayTapeMode : uint8_t {
+	OFF = 0,
+	SPACE_ECHO = 1,
+	REVERSE = 2,
+	FWD_REV = 3,
+};
+
 class Delay {
 public:
 	struct State {
@@ -41,6 +48,7 @@ public:
 	Delay& operator=(const Delay& rhs) {
 		pingPong = rhs.pingPong;
 		analog = rhs.analog;
+		tapeMode = rhs.tapeMode;
 		syncLevel = rhs.syncLevel;
 		syncType = rhs.syncType;
 		return *this;
@@ -65,6 +73,12 @@ public:
 	int32_t userRateLastTime;
 	bool pingPong = true;
 	bool analog = false;
+	DelayTapeMode tapeMode = DelayTapeMode::OFF;
+	float tapeWowPhase{0.0f};
+	float tapeFlutterPhase{0.0f};
+	float tapeLpL{0.0f};
+	float tapeLpR{0.0f};
+	uint32_t reversePhase{0};
 
 	SyncType syncType = SYNC_TYPE_EVEN;
 
@@ -81,6 +95,7 @@ public:
 	uint8_t repeatsUntilAbandon = 0; // 0 means never abandon
 
 	void process(std::span<StereoSample> buffer, const State& delayWorkingState);
+	void processTapeHeads(std::span<StereoSample> working_buffer, StereoSample* primaryOldPos);
 
 private:
 	void prepareToBeginWriting();

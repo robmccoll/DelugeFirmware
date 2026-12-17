@@ -1,3 +1,4 @@
+#include <cmath>
 /*
  * Copyright © 2015-2023 Synthstrom Audible Limited
  *
@@ -327,6 +328,10 @@ void Delay::process(std::span<StereoSample> buffer, const State& delayWorkingSta
 		}
 	}
 
+	if (tapeMode != DelayTapeMode::OFF && primaryBuffer.isActive()) {
+		processTapeHeads(working_buffer, primaryBufferOldPos);
+	}
+
 	if (analog) {
 
 		ir_processor.process(working_buffer);
@@ -467,5 +472,111 @@ void Delay::process(std::span<StereoSample> buffer, const State& delayWorkingSta
 
 	if (wrapped) {
 		hasWrapped();
+	}
+}
+
+void Delay::processTapeHeads(std::span<StereoSample> working_buffer, StereoSample* primaryOldPos) {
+	StereoSample* begin = primaryBuffer.begin();
+	StereoSample* end = primaryBuffer.end();
+	int32_t bufSize = static_cast<int32_t>(end - begin);
+	if (!begin || bufSize < 16 || !primaryOldPos) {
+		return;
+	}
+
+	auto readInterp = [&](float idxF, float& outL, float& outR) {
+		float nF = static_cast<float>(bufSize);
+		while (idxF < 0.0f) {
+			idxF += nF;
+		}
+		while (idxF >= nF) {
+			idxF -= nF;
+		}
+		int32_t i0 = static_cast<int32_t>(idxF);
+		if (i0 >= bufSize) {
+			i0 -= bufSize;
+		}
+		int32_t i1 = i0 + 1;
+		if (i1 >= bufSize) {
+			i1 = 0;
+		}
+		float frac = idxF - static_cast<float>(i0);
+		outL = static_cast<float>(begin[i0].l) + frac * (static_cast<float>(begin[i1].l) - static_cast<float>(begin[i0].l));
+		outR = static_cast<float>(begin[i0].r) + frac * (static_cast<float>(begin[i1].r) - static_cast<float>(begin[i0].r));
+	};
+
+	// Wow (~0.55 Hz) + flutter (~5.3 Hz) phase increments at 44.1 kHz
+	constexpr float kWowInc = 2.0f * 3.14159265f * 0.55f / 44100.0f;
+	constexpr float kFlutterInc = 2.0f * 3.14159265f * 5.3f / 44100.0f;
+	// ~3.8 kHz 1-pole tape head darkening at 44.1 kHz
+	constexpr float kTapeLpCoeff = 0.42f;
+	constexpr float kInvQ31 = 1.0f / 2147483648.0f;
+
+	int32_t baseW = static_cast<int32_t>(primaryOldPos - begin);
+	if (baseW < 0 || baseW >= bufSize) {
+		baseW = 0;
+	}
+
+	bool doFwd = (tapeMode == DelayTapeMode::SPACE_ECHO || tapeMode == DelayTapeMode::FWD_REV);
+	bool doRev = (tapeMode == DelayTapeMode::REVERSE || tapeMode == DelayTapeMode::FWD_REV);
+	float halfBuf = static_cast<float>(bufSize) * 0.5f;
+
+	for (size_t i = 0; i < working_buffer.size(); i++) {
+		int32_t wIdx = (baseW + static_cast<int32_t>(i)) % bufSize;
+		float wobble = std::sin(tapeWowPhase) * 14.0f + std::sin(tapeFlutterPhase) * 2.5f;
+
+		float sumL = 0.0f;
+		float sumR = 0.0f;
+
+		if (doFwd) {
+			// RE-201 Space Echo uneven 3-head ratios across primaryBuffer
+			float l1, r1, l2, r2, l3, r3;
+			readInterp(static_cast<float>(wIdx) - 0.34f * static_cast<float>(bufSize) + wobble, l1, r1);
+			readInterp(static_cast<float>(wIdx) - 0.67f * static_cast<float>(bufSize) + wobble * 1.3f, l2, r2);
+			readInterp(static_cast<float>(wIdx) - 0.99f * static_cast<float>(bufSize) + wobble * 1.6f, l3, r3);
+			sumL += (0.45f * l1 + 0.35f * l2 + 0.50f * l3) * kInvQ31;
+			sumR += (0.45f * r1 + 0.35f * r2 + 0.50f * r3) * kInvQ31;
+		}
+
+		if (doRev) {
+			// True -1x dual-grain reverse playback with click-free triangle crossfade
+			// dA = (2 * reversePhase) % bufSize moves at +2 relative to write head => read moves at -1x
+			uint32_t dA = (reversePhase * 2u) % static_cast<uint32_t>(bufSize);
+			uint32_t dB = (dA + static_cast<uint32_t>(bufSize / 2)) % static_cast<uint32_t>(bufSize);
+			float winA = 1.0f - std::abs((static_cast<float>(dA) / halfBuf) - 1.0f);
+			float winB = 1.0f - winA;
+
+			float la, ra, lb, rb;
+			readInterp(static_cast<float>(wIdx) - static_cast<float>(dA) + wobble * 0.5f, la, ra);
+			readInterp(static_cast<float>(wIdx) - static_cast<float>(dB) + wobble * 0.5f, lb, rb);
+			float revL = (la * winA + lb * winB) * kInvQ31;
+			float revR = (ra * winA + rb * winB) * kInvQ31;
+			if (doFwd) {
+				sumL = sumL * 0.65f + revL * 0.65f;
+				sumR = sumR * 0.65f + revR * 0.65f;
+			}
+			else {
+				sumL = revL;
+				sumR = revR;
+			}
+			reversePhase = (reversePhase + 1u) % static_cast<uint32_t>(bufSize);
+		}
+
+		// Subtle tape darkening + soft saturation
+		tapeLpL += kTapeLpCoeff * (sumL - tapeLpL);
+		tapeLpR += kTapeLpCoeff * (sumR - tapeLpR);
+		float satL = tapeLpL / (1.0f + 0.5f * std::abs(tapeLpL));
+		float satR = tapeLpR / (1.0f + 0.5f * std::abs(tapeLpR));
+
+		working_buffer[i].l = static_cast<q31_t>(std::clamp(satL * 2147483000.0f, -2147483000.0f, 2147483000.0f));
+		working_buffer[i].r = static_cast<q31_t>(std::clamp(satR * 2147483000.0f, -2147483000.0f, 2147483000.0f));
+
+		tapeWowPhase += kWowInc;
+		if (tapeWowPhase >= 6.2831853f) {
+			tapeWowPhase -= 6.2831853f;
+		}
+		tapeFlutterPhase += kFlutterInc;
+		if (tapeFlutterPhase >= 6.2831853f) {
+			tapeFlutterPhase -= 6.2831853f;
+		}
 	}
 }

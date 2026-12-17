@@ -60,6 +60,7 @@
 #include "gui/menu_item/delay/amount.h"
 #include "gui/menu_item/delay/amount_unpatched.h"
 #include "gui/menu_item/delay/analog.h"
+#include "gui/menu_item/delay/tape_mode.h"
 #include "gui/menu_item/delay/ping_pong.h"
 #include "gui/menu_item/delay/sync.h"
 #include "gui/menu_item/dx/browse.h"
@@ -537,6 +538,7 @@ PLACE_SDRAM_BSS delay::Amount delayFeedbackMenu{STRING_FOR_AMOUNT, STRING_FOR_DE
 PLACE_SDRAM_BSS patched_param::Integer delayRateMenu{STRING_FOR_RATE, STRING_FOR_DELAY_RATE, params::GLOBAL_DELAY_RATE};
 PLACE_SDRAM_BSS delay::PingPong delayPingPongMenu{STRING_FOR_PINGPONG, STRING_FOR_DELAY_PINGPONG};
 PLACE_SDRAM_BSS delay::Analog delayAnalogMenu{STRING_FOR_TYPE, STRING_FOR_DELAY_TYPE};
+PLACE_SDRAM_BSS delay::TapeMode delayTapeModeMenu{STRING_FOR_TYPE, STRING_FOR_DELAY_TYPE};
 PLACE_SDRAM_BSS delay::Sync delaySyncMenu{STRING_FOR_SYNC, STRING_FOR_DELAY_SYNC};
 
 PLACE_SDRAM_BSS HorizontalMenu delayMenu{
@@ -547,6 +549,7 @@ PLACE_SDRAM_BSS HorizontalMenu delayMenu{
         &delaySyncMenu,
         &delayRateMenu,
         &delayAnalogMenu,
+        &delayTapeModeMenu,
     },
 };
 

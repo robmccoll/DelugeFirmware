@@ -532,6 +532,9 @@ void ModControllableAudio::writeTagsToFile(Serializer& writer) {
 	writer.writeOpeningTagBeginning("delay");
 	writer.writeAttribute("pingPong", delay.pingPong);
 	writer.writeAttribute("analog", delay.analog);
+	if (delay.tapeMode != DelayTapeMode::OFF) {
+		writer.writeAttribute("tapeMode", static_cast<int32_t>(delay.tapeMode));
+	}
 	writer.writeAbsoluteSyncLevelToFile(currentSong, "syncLevel", delay.syncLevel, true);
 	// Community Firmware parameters (always write them after the official ones, just before closing the parent tag)
 	writer.writeSyncTypeToFile(currentSong, "syncType", delay.syncType, true);
@@ -973,6 +976,11 @@ doReadPatchedParam:
 				int32_t contents = reader.readTagOrAttributeValueInt();
 				delay.analog = static_cast<bool>(std::clamp(contents, 0_i32, 1_i32));
 				reader.exitTag("analog");
+			}
+			else if (!strcmp(tagName, "tapeMode")) {
+				int32_t contents = reader.readTagOrAttributeValueInt();
+				delay.tapeMode = static_cast<DelayTapeMode>(std::clamp(contents, 0_i32, 3_i32));
+				reader.exitTag("tapeMode");
 			}
 			else if (!strcmp(tagName, "syncType")) {
 				delay.syncType = (SyncType)reader.readTagOrAttributeValueInt();
