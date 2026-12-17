@@ -128,6 +128,8 @@ public:
 	RMSFeedbackCompressor compressor;
 	deluge::dsp::NoiseGate gate;
 	GranularProcessor* grainFX{nullptr};
+	GranularProcessor* grainFX2{nullptr};
+	GranularProcessor* grainFX3{nullptr};
 
 	uint32_t lowSampleRatePos{};
 	uint32_t highSampleRatePos{};
@@ -177,6 +179,8 @@ protected:
 	// returns whether it succeeded
 	bool enableGrain();
 	void disableGrain();
+	bool enableGrainSlot(uint8_t slot);
+	void disableGrainSlot(uint8_t slot);
 
 private:
 	void doEQ(bool doBass, bool doTreble, int32_t* inputL, int32_t* inputR, int32_t bassAmount, int32_t trebleAmount);
@@ -187,4 +191,7 @@ private:
 
 	void processGrainFX(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth, int32_t* postFXVolume,
 	                    UnpatchedParamSet* unpatchedParams, bool anySoundComingIn, q31_t verbAmount);
+	void processGrainFXSlot(uint8_t slot, std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
+	                        int32_t* postFXVolume, UnpatchedParamSet* unpatchedParams, bool anySoundComingIn,
+	                        q31_t verbAmount);
 };

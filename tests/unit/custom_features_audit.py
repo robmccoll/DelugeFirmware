@@ -210,5 +210,14 @@ for attr in ["oscAChar", "oscBChar", "noiseColorMod", "modFXOffsetMod", "modFXFe
 check('"fxOrder"' in sound_cpp and '"fxOrder"' in ge_cpp and 'writeAttribute("fxOrder"' in mca_cpp, "fxOrder read in sound.cpp/global_effectable.cpp and written in mod_controllable_audio.cpp")
 check("attrName[3] = static_cast<char>('1' + e)" in sound_cpp and 'strncmp(tagName, "env", 3)' in sound_cpp, "env1Cycle..env4Cycle read & written in sound.cpp")
 
+
+# 10. Multi-slot GRAIN FX support
+with open("src/deluge/gui/menu_item/mod_fx/slot_menus.h") as f:
+    slot_h = f.read()
+check("val = ModFXType::NONE" not in slot_h, "slot_menus.h does not silently remap GRAIN to NONE")
+check("enableGrainSlot(slot)" in mca_cpp and "processGrainFXSlot(1," in mca_cpp and "processGrainFXSlot(2," in mca_cpp, "mod_controllable_audio.cpp enables & runs GRAIN on slots 2 and 3")
+check("delete grainFX2;" in mca_cpp and "delete grainFX3;" in mca_cpp, "~ModControllableAudio deletes grainFX2 and grainFX3")
+check("if (grainFX)" in mca_cpp and "if (grainFX2)" in mca_cpp and "if (grainFX3)" in mca_cpp, "clearModFXMemory null-checks all 3 grainFX pointers")
+
 print(f"\n=== STATIC AUDIT COMPLETE: {len(errors)} FAILURES ===")
 sys.exit(1 if errors else 0)

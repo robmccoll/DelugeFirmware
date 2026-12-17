@@ -86,6 +86,8 @@ ModControllableAudio::ModControllableAudio() {
 ModControllableAudio::~ModControllableAudio() {
 	// delay.discardBuffers(); // No! The DelayBuffers will themselves destruct and do this
 	delete grainFX;
+	delete grainFX2;
+	delete grainFX3;
 }
 
 void ModControllableAudio::cloneFrom(ModControllableAudio* other) {
@@ -194,10 +196,18 @@ void ModControllableAudio::processFX(std::span<StereoSample> buffer, ModFXType m
 	};
 
 	auto runModFX23 = [&]() {
-		if (modFX2Type_ != ModFXType::NONE) {
+		if (modFX2Type_ == ModFXType::GRAIN) {
+			processGrainFXSlot(1, buffer, modFX2Rate_, modFX2Depth_, postFXVolume, unpatchedParams, anySoundComingIn,
+			                   reverbSendAmount);
+		}
+		else if (modFX2Type_ != ModFXType::NONE) {
 			modfx2.processModFX(buffer, modFX2Type_, modFX2Rate_, modFX2Depth_, postFXVolume, unpatchedParams, anySoundComingIn);
 		}
-		if (modFX3Type_ != ModFXType::NONE) {
+		if (modFX3Type_ == ModFXType::GRAIN) {
+			processGrainFXSlot(2, buffer, modFX3Rate_, modFX3Depth_, postFXVolume, unpatchedParams, anySoundComingIn,
+			                   reverbSendAmount);
+		}
+		else if (modFX3Type_ != ModFXType::NONE) {
 			modfx3.processModFX(buffer, modFX3Type_, modFX3Rate_, modFX3Depth_, postFXVolume, unpatchedParams, anySoundComingIn);
 		}
 	};
@@ -245,17 +255,25 @@ void ModControllableAudio::processFX(std::span<StereoSample> buffer, ModFXType m
 void ModControllableAudio::processGrainFX(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
                                           int32_t* postFXVolume, UnpatchedParamSet* unpatchedParams,
                                           bool anySoundComingIn, q31_t verbAmount) {
+	processGrainFXSlot(0, buffer, modFXRate, modFXDepth, postFXVolume, unpatchedParams, anySoundComingIn, verbAmount);
+}
+
+void ModControllableAudio::processGrainFXSlot(uint8_t slot, std::span<StereoSample> buffer, int32_t modFXRate,
+                                              int32_t modFXDepth, int32_t* postFXVolume,
+                                              UnpatchedParamSet* unpatchedParams, bool anySoundComingIn,
+                                              q31_t verbAmount) {
+	GranularProcessor*& gp = (slot == 0) ? grainFX : ((slot == 1) ? grainFX2 : grainFX3);
 	// this shouldn't be possible but just in case
-	if (anySoundComingIn && !grainFX) [[unlikely]] {
-		enableGrain();
+	if (anySoundComingIn && !gp) [[unlikely]] {
+		enableGrainSlot(slot);
 	}
 
-	if (grainFX) {
+	if (gp) {
 		int32_t reverbSendAmountAndPostFXVolume = multiply_32x32_rshift32(*postFXVolume, verbAmount) << 5;
-		grainFX->processGrainFX(buffer, modFXRate, modFXDepth,
-		                        unpatchedParams->getValue(params::UNPATCHED_MOD_FX_OFFSET),
-		                        unpatchedParams->getValue(params::UNPATCHED_MOD_FX_FEEDBACK), postFXVolume,
-		                        anySoundComingIn, currentSong->calculateBPM(), reverbSendAmountAndPostFXVolume);
+		gp->processGrainFX(buffer, modFXRate, modFXDepth,
+		                   unpatchedParams->getValue(params::UNPATCHED_MOD_FX_OFFSET),
+		                   unpatchedParams->getValue(params::UNPATCHED_MOD_FX_FEEDBACK), postFXVolume,
+		                   anySoundComingIn, currentSong->calculateBPM(), reverbSendAmountAndPostFXVolume);
 	}
 }
 
@@ -1610,15 +1628,27 @@ void ModControllableAudio::wontBeRenderedForAWhile() {
 
 void ModControllableAudio::clearModFXMemory() {
 	if (modFXType_ == ModFXType::GRAIN) {
-		grainFX->clearGrainFXBuffer();
+		if (grainFX) {
+			grainFX->clearGrainFXBuffer();
+		}
 	}
 	else if (modFXType_ != ModFXType::NONE) {
 		modfx.resetMemory();
 	}
-	if (modFX2Type_ != ModFXType::NONE) {
+	if (modFX2Type_ == ModFXType::GRAIN) {
+		if (grainFX2) {
+			grainFX2->clearGrainFXBuffer();
+		}
+	}
+	else if (modFX2Type_ != ModFXType::NONE) {
 		modfx2.resetMemory();
 	}
-	if (modFX3Type_ != ModFXType::NONE) {
+	if (modFX3Type_ == ModFXType::GRAIN) {
+		if (grainFX3) {
+			grainFX3->clearGrainFXBuffer();
+		}
+	}
+	else if (modFX3Type_ != ModFXType::NONE) {
 		modfx3.resetMemory();
 	}
 }
@@ -1626,6 +1656,15 @@ void ModControllableAudio::clearModFXMemory() {
 bool ModControllableAudio::setModFXSlotType(uint8_t slot, ModFXType newType) {
 	ModFXType& targetType = (slot == 1) ? modFX2Type_ : modFX3Type_;
 	ModFXProcessor& targetProc = (slot == 1) ? modfx2 : modfx3;
+	if (newType == ModFXType::GRAIN) {
+		if (!enableGrainSlot(slot)) {
+			return false;
+		}
+		targetProc.disableBuffer();
+		targetType = newType;
+		return true;
+	}
+	disableGrainSlot(slot);
 	targetType = newType;
 	if (newType == ModFXType::NONE) {
 		targetProc.disableBuffer();
@@ -1888,24 +1927,30 @@ void ModControllableAudio::displayOtherModKnobSettings(uint8_t whichModButton, b
 	}
 }
 bool ModControllableAudio::enableGrain() {
-
-	if (grainFX == nullptr) {
-		void* grainMemory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(GranularProcessor));
-		if (grainMemory) {
-			grainFX = new (grainMemory) GranularProcessor;
-			return true;
-		}
-	}
-	else {
-		grainFX->clearGrainFXBuffer();
-		return false;
-	}
-	return false;
+	return enableGrainSlot(0);
 }
 void ModControllableAudio::disableGrain() {
-	// grainFX is lazily allocated (null until GRAIN mod-FX is first used), but this is called whenever
-	// mod-FX is *not* grain — so null is the common case. Guard it like every other grainFX access.
-	if (grainFX) {
-		grainFX->startSkippingRendering();
+	disableGrainSlot(0);
+}
+bool ModControllableAudio::enableGrainSlot(uint8_t slot) {
+	GranularProcessor*& gp = (slot == 0) ? grainFX : ((slot == 1) ? grainFX2 : grainFX3);
+	if (gp == nullptr) {
+		void* grainMemory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(GranularProcessor));
+		if (grainMemory) {
+			gp = new (grainMemory) GranularProcessor;
+			return true;
+		}
+		return false;
+	}
+	else {
+		gp->clearGrainFXBuffer();
+		return true;
+	}
+}
+void ModControllableAudio::disableGrainSlot(uint8_t slot) {
+	GranularProcessor*& gp = (slot == 0) ? grainFX : ((slot == 1) ? grainFX2 : grainFX3);
+	// grainFX slots are lazily allocated (null until GRAIN mod-FX is first used), so null is the common case.
+	if (gp) {
+		gp->startSkippingRendering();
 	}
 }

@@ -21,9 +21,6 @@ public:
 
 	void writeCurrentValue() override {
 		auto val = this->getValue<ModFXType>();
-		if (val == ModFXType::GRAIN) {
-			val = ModFXType::NONE;
-		}
 		if (!soundEditor.currentModControllable->setModFXSlotType(slotIndex_, val)) {
 			display->displayError(Error::INSUFFICIENT_RAM);
 		}
