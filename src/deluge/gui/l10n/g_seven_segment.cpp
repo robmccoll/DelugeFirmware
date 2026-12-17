@@ -599,6 +599,7 @@ PLACE_SDRAM_DATA Language seven_segment{
         {STRING_FOR_AUTOWAH, "AWAH"},
         {STRING_FOR_TRANSIENT, "TRNS"},
         {STRING_FOR_LOFI_CRUSH, "LOFI"},
+        {STRING_FOR_ROTARY, "ROTR"},
         {STRING_FOR_CYCLE, "CYCL"},
         {STRING_FOR_ENV_CYCLE_MENU_TITLE, "CYCL"},
         {STRING_FOR_MS20, "MS20"},

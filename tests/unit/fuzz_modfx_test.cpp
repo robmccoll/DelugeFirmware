@@ -26,6 +26,7 @@ int main() {
 	    ModFXType::NONE,         ModFXType::FLANGER,       ModFXType::CHORUS,      ModFXType::PHASER,
 	    ModFXType::DIMENSION,    ModFXType::CHORUS_STEREO, ModFXType::WARBLE,      ModFXType::WIDENER,
 	    ModFXType::AUTOWAH,      ModFXType::TRANSIENT,     ModFXType::LOFI_CRUSH,  ModFXType::TAPE,
+	    ModFXType::ROTARY,
 	};
 
 	ModFXProcessor proc;

@@ -1001,6 +1001,8 @@ char const* fxTypeToString(ModFXType fxType) {
 		return "transient";
 	case ModFXType::LOFI_CRUSH:
 		return "lofiCrush";
+	case ModFXType::ROTARY:
+		return "rotary";
 
 	default:
 		return "none";
@@ -1046,6 +1048,9 @@ ModFXType stringToFXType(char const* string) {
 	}
 	else if (!strcmp(string, "lofiCrush")) {
 		return ModFXType::LOFI_CRUSH;
+	}
+	else if (!strcmp(string, "rotary")) {
+		return ModFXType::ROTARY;
 	}
 	else {
 		return ModFXType::NONE;

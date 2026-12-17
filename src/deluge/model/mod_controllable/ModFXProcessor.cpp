@@ -110,6 +110,10 @@ void ModFXProcessor::processModFX(std::span<StereoSample> buffer, const ModFXTyp
 			processLofiCrush(buffer, modFXRate, modFXDepth, unpatchedParams);
 			return;
 		}
+		if (modFXType == ModFXType::ROTARY) {
+			processRotary(buffer, modFXRate, modFXDepth, unpatchedParams);
+			return;
+		}
 
 		LFOType modFXLFOWaveType{};
 		int32_t modFXDelayOffset{};
@@ -159,6 +163,7 @@ void ModFXProcessor::processModFX(std::span<StereoSample> buffer, const ModFXTyp
 		case ModFXType::AUTOWAH:
 		case ModFXType::TRANSIENT:
 		case ModFXType::LOFI_CRUSH:
+		case ModFXType::ROTARY:
 			break;
 		case ModFXType::DIMENSION:
 			processModFXBuffer<ModFXType::DIMENSION>(buffer, modFXRate, modFXDepth, modFXLFOWaveType, modFXDelayOffset,
@@ -776,6 +781,7 @@ void ModFXProcessor::resetMemory() {
 	vinylCrackleEnvL = vinylCrackleEnvR = 0.0f;
 	vinylPopEnv = vinylPopBody = vinylPopBodyPrev = 0.0f;
 	vinylToneLpL = vinylToneLpR = 0.0f;
+	rotaryCrossLp = rotaryHornRearLpL = rotaryHornRearLpR = 0.0f;
 }
 
 void ModFXProcessor::setupBuffer() {
@@ -790,5 +796,132 @@ void ModFXProcessor::disableBuffer() {
 	if (modFXBuffer) {
 		delugeDealloc(modFXBuffer);
 		modFXBuffer = nullptr;
+	}
+}
+
+void ModFXProcessor::processRotary(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
+                                   UnpatchedParamSet* unpatchedParams) {
+	if (!modFXBuffer) {
+		setupBuffer();
+		if (!modFXBuffer) {
+			return;
+		}
+	}
+
+	float depth = std::clamp(static_cast<float>(modFXDepth) / static_cast<float>(ONE_Q31), 0.0f, 1.0f);
+	float micWidth = unpatchedToUnit(getEffOffset(unpatchedParams));
+	float driveNorm = unpatchedToUnit(getEffFeedback(unpatchedParams));
+	float drive = 1.0f + driveNorm * 3.0f;
+
+	// Rate knob: < 0.05 = Brake (0 Hz); otherwise smooth blend Slow (Chorale) <-> Fast (Tremolo)
+	float rateNorm = std::clamp((rateToHz(modFXRate, 0.0f, 1.0f)), 0.0f, 1.0f);
+	float targetHornHz = 0.0f;
+	float targetDrumHz = 0.0f;
+	if (rateNorm >= 0.05f) {
+		float t = (rateNorm - 0.05f) / 0.95f;
+		targetHornHz = 0.8f + t * 6.0f; // 0.8 Hz chorale -> 6.8 Hz tremolo
+		targetDrumHz = 0.7f + t * 5.2f; // 0.7 Hz chorale -> 5.9 Hz tremolo
+	}
+
+	// Asymmetric rotor inertia (light horn accelerates/decelerates faster than heavy drum)
+	float blockDt = static_cast<float>(buffer.size()) / static_cast<float>(kSampleRate);
+	float hornTau = (targetHornHz > rotaryHornSpeedHz) ? 0.8f : 1.0f;
+	float drumTau = (targetDrumHz > rotaryDrumSpeedHz) ? 2.5f : 3.2f;
+	float hornAlpha = std::clamp(blockDt / hornTau, 0.0f, 1.0f);
+	float drumAlpha = std::clamp(blockDt / drumTau, 0.0f, 1.0f);
+	rotaryHornSpeedHz += hornAlpha * (targetHornHz - rotaryHornSpeedHz);
+	rotaryDrumSpeedHz += drumAlpha * (targetDrumHz - rotaryDrumSpeedHz);
+
+	float hornInc = kTwoPi * rotaryHornSpeedHz / static_cast<float>(kSampleRate);
+	float drumInc = kTwoPi * rotaryDrumSpeedHz / static_cast<float>(kSampleRate);
+
+	// ~800 Hz 1-pole crossover coefficient at 44.1 kHz
+	constexpr float kCrossCoeff = 0.1078f;
+	// Stereo mic spacing: 0 (narrow) .. pi (180 deg wide stereo)
+	float micAngle = micWidth * 3.14159265f;
+	float hornSwing = 38.0f * depth; // ~0.86 ms Doppler swing
+	float drumSwing = 18.0f * depth; // ~0.41 ms Doppler swing
+	float maxDelay = static_cast<float>(kModFXBufferSize - 3);
+
+	auto readTap = [&](float delaySamples, bool isHorn) -> float {
+		float d = std::clamp(delaySamples, 2.0f, maxDelay);
+		int32_t dInt = static_cast<int32_t>(d);
+		float frac = d - static_cast<float>(dInt);
+		uint16_t idx0 = (modFXBufferWriteIndex - dInt) & kModFXBufferIndexMask;
+		uint16_t idx1 = (modFXBufferWriteIndex - dInt - 1) & kModFXBufferIndexMask;
+		int32_t s0 = isHorn ? modFXBuffer[idx0].r : modFXBuffer[idx0].l;
+		int32_t s1 = isHorn ? modFXBuffer[idx1].r : modFXBuffer[idx1].l;
+		return (static_cast<float>(s0) + frac * static_cast<float>(s1 - s0)) * kBusNorm;
+	};
+
+	for (StereoSample& sample : buffer) {
+		float inL = static_cast<float>(sample.l) * kBusNorm;
+		float inR = static_cast<float>(sample.r) * kBusNorm;
+
+		// Mono-sum into Leslie cabinet + soft-clip preamp drive
+		float mono = 0.5f * (inL + inR) * drive;
+		float driven = mono / (1.0f + std::abs(mono));
+
+		// 800 Hz crossover: .l = drum (LP), .r = horn (HP)
+		rotaryCrossLp += kCrossCoeff * (driven - rotaryCrossLp);
+		float drum = rotaryCrossLp;
+		float horn = driven - rotaryCrossLp;
+
+		modFXBuffer[modFXBufferWriteIndex].l =
+		    static_cast<q31_t>(std::clamp(drum * kBusScale, -2147483000.0f, 2147483000.0f));
+		modFXBuffer[modFXBufferWriteIndex].r =
+		    static_cast<q31_t>(std::clamp(horn * kBusScale, -2147483000.0f, 2147483000.0f));
+
+		// Horn Doppler taps + directional AM + rear-lobe darkening
+		float hSinL = fastSinRad(rotaryHornPhase);
+		float hCosL = fastSinRad(rotaryHornPhase + 1.5707963f);
+		float hAngleR = rotaryHornPhase + micAngle;
+		float hSinR = fastSinRad(hAngleR);
+		float hCosR = fastSinRad(hAngleR + 1.5707963f);
+
+		float hornL = readTap(78.0f + hSinL * hornSwing, true);
+		float hornR = readTap(78.0f + hSinR * hornSwing, true);
+
+		float frontL = 0.5f + 0.5f * hCosL;
+		float frontR = 0.5f + 0.5f * hCosR;
+		// Slight rear-lobe darkening when horn points away from mic
+		rotaryHornRearLpL += (0.18f + 0.62f * frontL) * (hornL - rotaryHornRearLpL);
+		rotaryHornRearLpR += (0.18f + 0.62f * frontR) * (hornR - rotaryHornRearLpR);
+		float hAmL = 1.0f - 0.55f * depth * (1.0f - frontL);
+		float hAmR = 1.0f - 0.55f * depth * (1.0f - frontR);
+		float hOutL = rotaryHornRearLpL * hAmL;
+		float hOutR = rotaryHornRearLpR * hAmR;
+
+		// Drum Doppler taps + gentler directional AM
+		float dSinL = fastSinRad(rotaryDrumPhase);
+		float dCosL = fastSinRad(rotaryDrumPhase + 1.5707963f);
+		float dAngleR = rotaryDrumPhase + micAngle;
+		float dSinR = fastSinRad(dAngleR);
+		float dCosR = fastSinRad(dAngleR + 1.5707963f);
+
+		float drumL = readTap(52.0f + dSinL * drumSwing, false);
+		float drumR = readTap(52.0f + dSinR * drumSwing, false);
+		float dAmL = 1.0f - 0.35f * depth * (0.5f - 0.5f * dCosL);
+		float dAmR = 1.0f - 0.35f * depth * (0.5f - 0.5f * dCosR);
+		float dOutL = drumL * dAmL;
+		float dOutR = drumR * dAmR;
+
+		float wetL = (hOutL + dOutL) * 1.15f;
+		float wetR = (hOutR + dOutR) * 1.15f;
+		float outL = inL * (1.0f - depth) + wetL * depth;
+		float outR = inR * (1.0f - depth) + wetR * depth;
+
+		sample.l = static_cast<q31_t>(std::clamp(outL * kBusScale, -2147483000.0f, 2147483000.0f));
+		sample.r = static_cast<q31_t>(std::clamp(outR * kBusScale, -2147483000.0f, 2147483000.0f));
+
+		rotaryHornPhase += hornInc;
+		if (rotaryHornPhase >= kTwoPi) {
+			rotaryHornPhase -= kTwoPi;
+		}
+		rotaryDrumPhase += drumInc;
+		if (rotaryDrumPhase >= kTwoPi) {
+			rotaryDrumPhase -= kTwoPi;
+		}
+		modFXBufferWriteIndex = (modFXBufferWriteIndex + 1) & kModFXBufferIndexMask;
 	}
 }

@@ -103,6 +103,7 @@ static void testAllCustomModFXTypes() {
 	    {ModFXType::AUTOWAH, "AUTOWAH"},
 	    {ModFXType::TRANSIENT, "TRANSIENT"},
 	    {ModFXType::LOFI_CRUSH, "LOFI_CRUSH"},
+	    {ModFXType::ROTARY, "ROTARY"},
 	};
 
 	auto dry = makeSineStereo(2048, 440.0, 0.5);
@@ -273,8 +274,57 @@ static void testSlot23AbsoluteOffsetFeedback() {
 	std::cout << "PASS: testSlot23AbsoluteOffsetFeedback\n";
 }
 
+
+static void testRotaryReal() {
+	ModFXProcessor fxWide, fxMono, fxFast;
+	fxWide.setupBuffer();
+	fxMono.setupBuffer();
+	fxFast.setupBuffer();
+	UnpatchedParamSet pWide, pMono, pFast;
+	pWide.setValue(deluge::modulation::params::UNPATCHED_MOD_FX_OFFSET, ONE_Q31 - 1);   // 180 deg mics
+	pWide.setValue(deluge::modulation::params::UNPATCHED_MOD_FX_FEEDBACK, 0);
+	pMono.setValue(deluge::modulation::params::UNPATCHED_MOD_FX_OFFSET, -ONE_Q31);      // 0 deg mono mic
+	pMono.setValue(deluge::modulation::params::UNPATCHED_MOD_FX_FEEDBACK, 0);
+	pFast.setValue(deluge::modulation::params::UNPATCHED_MOD_FX_OFFSET, ONE_Q31 - 1);
+	pFast.setValue(deluge::modulation::params::UNPATCHED_MOD_FX_FEEDBACK, ONE_Q31 / 2); // drive
+
+	auto wideBuf = makeSineStereo(4096, 1200.0, 0.5);
+	auto monoBuf = wideBuf;
+	auto fastBuf = wideBuf;
+	int32_t vol = 134217728;
+
+	// Run multiple blocks so inertia ramps up
+	for (size_t off = 0; off < wideBuf.size(); off += 128) {
+		fxWide.processModFX(std::span<StereoSample>(wideBuf.data() + off, 128), ModFXType::ROTARY, 2000000, ONE_Q31 - 1,
+		                    &vol, &pWide, true);
+		fxMono.processModFX(std::span<StereoSample>(monoBuf.data() + off, 128), ModFXType::ROTARY, 2000000, ONE_Q31 - 1,
+		                    &vol, &pMono, true);
+		fxFast.processModFX(std::span<StereoSample>(fastBuf.data() + off, 128), ModFXType::ROTARY, ONE_Q31 - 1,
+		                    ONE_Q31 - 1, &vol, &pFast, true);
+	}
+
+	double wideLR = 0.0, monoLR = 0.0;
+	for (size_t i = 2048; i < wideBuf.size(); i++) {
+		double dw = static_cast<double>(wideBuf[i].l - wideBuf[i].r) / 8388608.0;
+		double dm = static_cast<double>(monoBuf[i].l - monoBuf[i].r) / 8388608.0;
+		wideLR += dw * dw;
+		monoLR += dm * dm;
+	}
+	wideLR = std::sqrt(wideLR / 2048.0);
+	monoLR = std::sqrt(monoLR / 2048.0);
+
+	assert(wideLR > 0.05);
+	assert(monoLR < 0.001);
+	assert(fxFast.rotaryHornSpeedHz > fxWide.rotaryHornSpeedHz);
+	assert(fxFast.rotaryHornSpeedHz > fxFast.rotaryDrumSpeedHz);
+	std::cout << "PASS: testRotaryReal (wideLR=" << wideLR << ", monoLR=" << monoLR
+	          << ", fastHornHz=" << fxFast.rotaryHornSpeedHz << ", fastDrumHz=" << fxFast.rotaryDrumSpeedHz
+	          << ", slowHornHz=" << fxWide.rotaryHornSpeedHz << ")\n";
+}
+
 int main() {
 	testSlot23AbsoluteOffsetFeedback();
+	testRotaryReal();
 	testBypassAndBufferLifecycle();
 	testAllCustomModFXTypes();
 	testTapeModOffsetAndFeedback();

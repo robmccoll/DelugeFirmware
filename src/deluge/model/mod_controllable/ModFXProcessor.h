@@ -59,6 +59,8 @@ class ModFXProcessor {
 	                      UnpatchedParamSet* unpatchedParams);
 	void processLofiCrush(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
 	                      UnpatchedParamSet* unpatchedParams);
+	void processRotary(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
+	                   UnpatchedParamSet* unpatchedParams);
 
 	uint32_t nextRand() {
 		fxRng ^= fxRng << 13;
@@ -129,6 +131,14 @@ public:
 	float vinylPopBodyPrev{0.0f};
 	float vinylToneLpL{0.0f};
 	float vinylToneLpR{0.0f};
+	// Rotary Speaker (Leslie) state
+	float rotaryHornPhase{0.0f};
+	float rotaryDrumPhase{0.0f};
+	float rotaryHornSpeedHz{0.8f};
+	float rotaryDrumSpeedHz{0.7f};
+	float rotaryCrossLp{0.0f};
+	float rotaryHornRearLpL{0.0f};
+	float rotaryHornRearLpR{0.0f};
 	uint32_t fxRng{0x12345678u};
 	int32_t curModFXOffsetMod{0};
 	int32_t curModFXFeedbackMod{0};

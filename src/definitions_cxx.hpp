@@ -441,7 +441,8 @@ enum class ModFXType : uint8_t {
 	WIDENER,
 	AUTOWAH,
 	TRANSIENT,
-	LOFI_CRUSH, // Look below if you want to add another one
+	LOFI_CRUSH,
+	ROTARY, // Look below if you want to add another one
 };
 
 enum class FXOrder : uint8_t {
@@ -449,7 +450,7 @@ enum class FXOrder : uint8_t {
 	DLY_PRE_MOD = 1,
 	SPLIT_DLY = 2,
 };
-constexpr int32_t kNumModFXTypes = util::to_underlying(ModFXType::LOFI_CRUSH) + 1;
+constexpr int32_t kNumModFXTypes = util::to_underlying(ModFXType::ROTARY) + 1;
 
 enum class SynthMode : uint8_t {
 	SUBTRACTIVE,

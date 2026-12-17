@@ -1209,7 +1209,7 @@ void GlobalEffectable::processFXForGlobalEffectable(std::span<StereoSample> buff
 	// seems kinda dumb
 	if (util::one_of(modFXTypeNow, {ModFXType::CHORUS_STEREO, ModFXType::CHORUS, ModFXType::FLANGER, ModFXType::WARBLE,
 	                                ModFXType::DIMENSION, ModFXType::TAPE, ModFXType::VINYL, ModFXType::WIDENER,
-	                                ModFXType::AUTOWAH, ModFXType::TRANSIENT, ModFXType::LOFI_CRUSH})) {
+	                                ModFXType::AUTOWAH, ModFXType::TRANSIENT, ModFXType::LOFI_CRUSH, ModFXType::ROTARY})) {
 		modfx.setupBuffer();
 		disableGrain();
 	}
@@ -1247,6 +1247,7 @@ deluge::vector<std::string_view> getModNames() {
 	    l10n::getView(STRING_FOR_AUTOWAH),   //<
 	    l10n::getView(STRING_FOR_TRANSIENT), //<
 	    l10n::getView(STRING_FOR_LOFI_CRUSH), //<
+	    l10n::getView(STRING_FOR_ROTARY),     //<
 	};
 }
 
@@ -1339,6 +1340,8 @@ const char* modFXToString(ModFXType type) {
 		return l10n::get(STRING_FOR_TRANSIENT);
 	case ModFXType::LOFI_CRUSH:
 		return l10n::get(STRING_FOR_LOFI_CRUSH);
+	case ModFXType::ROTARY:
+		return l10n::get(STRING_FOR_ROTARY);
 	default:
 		return l10n::get(STRING_FOR_DISABLED);
 	}
