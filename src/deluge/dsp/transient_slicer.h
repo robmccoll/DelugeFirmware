@@ -55,6 +55,8 @@ inline int32_t detectTransientsFromReader(Reader&& readMono, int32_t numFrames, 
 
 	int32_t numSlices = 0;
 	int32_t lastSliceFrame = -minGapFrames;
+	float lastSliceNovelty = 0.0f;
+	const int32_t stealWinFrames = static_cast<int32_t>(0.060f * sr);
 
 	float prevLp = 0.0f;
 	float prevRmsAll = 0.0f;
@@ -86,7 +88,7 @@ inline int32_t detectTransientsFromReader(Reader&& readMono, int32_t numFrames, 
 		// Positive energy flux (broadband + high-frequency weighted)
 		const float fluxAll = std::max(0.0f, rmsAll - prevRmsAll);
 		const float fluxHi = std::max(0.0f, rmsHi - prevRmsHi);
-		const float novelty = fluxAll * 0.55f + fluxHi * 0.85f;
+		const float novelty = fluxAll * 0.80f + fluxHi * 0.55f;
 		prevRmsAll = rmsAll;
 		prevRmsHi = rmsHi;
 
@@ -97,7 +99,10 @@ inline int32_t detectTransientsFromReader(Reader&& readMono, int32_t numFrames, 
 		const float thresh = std::max(absFloor, avg1 * threshMult);
 		if (hopStart >= kHop * 2 && nov1 > nov2 && nov1 >= novelty && nov1 > thresh) {
 			const int32_t peakFrame = hopStart - kHop;
-			if ((peakFrame - lastSliceFrame) >= minGapFrames && numSlices < maxSlices) {
+			const int32_t gap = peakFrame - lastSliceFrame;
+			const bool canAppend = (gap >= minGapFrames && numSlices < maxSlices);
+			const bool canSteal = (numSlices > 0 && gap > 0 && gap <= stealWinFrames && nov1 > lastSliceNovelty * 1.35f);
+			if (canAppend || canSteal) {
 				// Snap backward up to 3 ms to quietest zero-crossing-ish pre-attack point
 				const int32_t snapWin = std::min<int32_t>(static_cast<int32_t>(0.003f * sr), peakFrame);
 				int32_t bestFrame = peakFrame;
@@ -110,12 +115,22 @@ inline int32_t detectTransientsFromReader(Reader&& readMono, int32_t numFrames, 
 						bestFrame = cand;
 					}
 				}
-				// Ensure first slice starts near 0 if very close to beginning
-				if (numSlices == 0 && bestFrame <= static_cast<int32_t>(0.04f * sr)) {
-					bestFrame = 0;
+				if (canSteal) {
+					const int32_t replaceIdx = numSlices - 1;
+					if (replaceIdx == 0 && bestFrame <= static_cast<int32_t>(0.04f * sr)) {
+						bestFrame = 0;
+					}
+					outSlicePositions[replaceIdx] = bestFrame;
 				}
-				outSlicePositions[numSlices++] = bestFrame;
+				else {
+					// Ensure first slice starts near 0 if very close to beginning
+					if (numSlices == 0 && bestFrame <= static_cast<int32_t>(0.04f * sr)) {
+						bestFrame = 0;
+					}
+					outSlicePositions[numSlices++] = bestFrame;
+				}
 				lastSliceFrame = peakFrame;
+				lastSliceNovelty = nov1;
 			}
 		}
 
