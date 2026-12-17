@@ -205,14 +205,14 @@ void ModControllableAudio::processFX(std::span<StereoSample> buffer, ModFXType m
 			                   reverbSendAmount);
 		}
 		else if (modFX2Type_ != ModFXType::NONE) {
-			modfx2.processModFX(buffer, modFX2Type_, modFX2Rate_, modFX2Depth_, postFXVolume, unpatchedParams, anySoundComingIn);
+			modfx2.processModFX(buffer, modFX2Type_, modFX2Rate_, modFX2Depth_, postFXVolume, unpatchedParams, anySoundComingIn, modFX2Offset_, modFX2Feedback_, true);
 		}
 		if (modFX3Type_ == ModFXType::GRAIN) {
 			processGrainFXSlot(2, buffer, modFX3Rate_, modFX3Depth_, postFXVolume, unpatchedParams, anySoundComingIn,
 			                   reverbSendAmount);
 		}
 		else if (modFX3Type_ != ModFXType::NONE) {
-			modfx3.processModFX(buffer, modFX3Type_, modFX3Rate_, modFX3Depth_, postFXVolume, unpatchedParams, anySoundComingIn);
+			modfx3.processModFX(buffer, modFX3Type_, modFX3Rate_, modFX3Depth_, postFXVolume, unpatchedParams, anySoundComingIn, modFX3Offset_, modFX3Feedback_, true);
 		}
 	};
 

@@ -62,18 +62,25 @@ inline float rateToHz(int32_t modFXRate, float minHz, float maxHz) {
 
 /// NOT GRAIN! - this only does the comb filter based mod fx
 int32_t ModFXProcessor::getEffOffset(UnpatchedParamSet* unpatchedParams) const {
+	if (useAbsoluteParams_) {
+		return curModFXOffsetMod;
+	}
 	int64_t v = static_cast<int64_t>(unpatchedParams->getValue(deluge::modulation::params::UNPATCHED_MOD_FX_OFFSET)) + curModFXOffsetMod;
 	return static_cast<int32_t>(std::clamp<int64_t>(v, -2147483648LL, 2147483647LL));
 }
 int32_t ModFXProcessor::getEffFeedback(UnpatchedParamSet* unpatchedParams) const {
+	if (useAbsoluteParams_) {
+		return curModFXFeedbackMod;
+	}
 	int64_t v = static_cast<int64_t>(unpatchedParams->getValue(deluge::modulation::params::UNPATCHED_MOD_FX_FEEDBACK)) + curModFXFeedbackMod;
 	return static_cast<int32_t>(std::clamp<int64_t>(v, -2147483648LL, 2147483647LL));
 }
 void ModFXProcessor::processModFX(std::span<StereoSample> buffer, const ModFXType& modFXType, int32_t modFXRate,
                                   int32_t modFXDepth, int32_t* postFXVolume, UnpatchedParamSet* unpatchedParams,
-                                  bool anySoundComingIn, int32_t modFXOffsetMod, int32_t modFXFeedbackMod) {
+                                  bool anySoundComingIn, int32_t modFXOffsetMod, int32_t modFXFeedbackMod, bool useAbsoluteParams) {
 	curModFXOffsetMod = modFXOffsetMod;
 	curModFXFeedbackMod = modFXFeedbackMod;
+	useAbsoluteParams_ = useAbsoluteParams;
 	// if nothing rendered into the clip then we can just return
 	if (anySoundComingIn == false)
 		return;

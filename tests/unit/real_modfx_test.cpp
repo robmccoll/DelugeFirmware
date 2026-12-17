@@ -251,7 +251,30 @@ static void testFXOrderRoutingDiffers() {
 	          << ", dlyVsSplit=" << dDS << ")\n";
 }
 
+
+static void testSlot23AbsoluteOffsetFeedback() {
+	UnpatchedParamSet paramsSlot1A, paramsSlot1B;
+	// Slot 1 has completely opposite offset/feedback values
+	paramsSlot1A.setValue(deluge::modulation::params::UNPATCHED_MOD_FX_OFFSET, -ONE_Q31 / 2);
+	paramsSlot1A.setValue(deluge::modulation::params::UNPATCHED_MOD_FX_FEEDBACK, -ONE_Q31 / 2);
+	paramsSlot1B.setValue(deluge::modulation::params::UNPATCHED_MOD_FX_OFFSET, ONE_Q31 / 2);
+	paramsSlot1B.setValue(deluge::modulation::params::UNPATCHED_MOD_FX_FEEDBACK, ONE_Q31 / 2);
+
+	int32_t vol = ONE_Q31 / 2;
+	auto dry = makeSineStereo(2048, 880.0, 0.5);
+	ModFXProcessor fxA, fxB;
+	auto bA = dry, bB = dry;
+	fxA.processModFX(bA, ModFXType::TAPE, 1500000, ONE_Q31 / 2, &vol, &paramsSlot1A, true, 0, ONE_Q31 / 4, true);
+	fxB.processModFX(bB, ModFXType::TAPE, 1500000, ONE_Q31 / 2, &vol, &paramsSlot1B, true, 0, ONE_Q31 / 4, true);
+	// With useAbsoluteParams=true, slot 1's unpatched params must be completely ignored
+	assert(diffRmsStereo(bA, bB) == 0.0);
+	assert(fxA.getEffOffset(&paramsSlot1A) == 0);
+	assert(fxA.getEffFeedback(&paramsSlot1A) == ONE_Q31 / 4);
+	std::cout << "PASS: testSlot23AbsoluteOffsetFeedback\n";
+}
+
 int main() {
+	testSlot23AbsoluteOffsetFeedback();
 	testBypassAndBufferLifecycle();
 	testAllCustomModFXTypes();
 	testTapeModOffsetAndFeedback();
