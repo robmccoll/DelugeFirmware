@@ -677,12 +677,27 @@ PLACE_SDRAM_BSS HorizontalMenu fxSendsMenu{
     },
 };
 
+#define DEFINE_BUS_FX_SLOT(N, IDX, S, SIDX, SLOT_TITLE) \
+	PLACE_SDRAM_BSS fx_sends::BusFXType busFX##N##S##TypeMenu{STRING_FOR_TYPE, IDX, SIDX}; \
+	PLACE_SDRAM_BSS fx_sends::BusFXParam busFX##N##S##RateMenu{STRING_FOR_RATE, IDX, fx_sends::BusParamKind::RATE, SIDX}; \
+	PLACE_SDRAM_BSS fx_sends::BusFXParam busFX##N##S##DepthMenu{STRING_FOR_DEPTH, IDX, fx_sends::BusParamKind::DEPTH, SIDX}; \
+	PLACE_SDRAM_BSS fx_sends::BusFXParam busFX##N##S##OffsetMenu{STRING_FOR_OFFSET, IDX, fx_sends::BusParamKind::OFFSET, SIDX}; \
+	PLACE_SDRAM_BSS fx_sends::BusFXParam busFX##N##S##FeedbackMenu{STRING_FOR_FEEDBACK, IDX, fx_sends::BusParamKind::FEEDBACK, SIDX}; \
+	PLACE_SDRAM_BSS Submenu busFX##N##S##Menu{ \
+	    SLOT_TITLE, \
+	    { \
+	        &busFX##N##S##TypeMenu, \
+	        &busFX##N##S##RateMenu, \
+	        &busFX##N##S##DepthMenu, \
+	        &busFX##N##S##OffsetMenu, \
+	        &busFX##N##S##FeedbackMenu, \
+	    }, \
+	};
+
 #define DEFINE_BUS_FX_MENU(N, IDX, TITLE_STR) \
-	PLACE_SDRAM_BSS fx_sends::BusFXType busFX##N##TypeMenu{STRING_FOR_TYPE, IDX}; \
-	PLACE_SDRAM_BSS fx_sends::BusFXParam busFX##N##RateMenu{STRING_FOR_RATE, IDX, fx_sends::BusParamKind::RATE}; \
-	PLACE_SDRAM_BSS fx_sends::BusFXParam busFX##N##DepthMenu{STRING_FOR_DEPTH, IDX, fx_sends::BusParamKind::DEPTH}; \
-	PLACE_SDRAM_BSS fx_sends::BusFXParam busFX##N##OffsetMenu{STRING_FOR_OFFSET, IDX, fx_sends::BusParamKind::OFFSET}; \
-	PLACE_SDRAM_BSS fx_sends::BusFXParam busFX##N##FeedbackMenu{STRING_FOR_FEEDBACK, IDX, fx_sends::BusParamKind::FEEDBACK}; \
+	DEFINE_BUS_FX_SLOT(N, IDX, S1, 0, STRING_FOR_FX_SLOT_1) \
+	DEFINE_BUS_FX_SLOT(N, IDX, S2, 1, STRING_FOR_FX_SLOT_2) \
+	DEFINE_BUS_FX_SLOT(N, IDX, S3, 2, STRING_FOR_FX_SLOT_3) \
 	PLACE_SDRAM_BSS fx_sends::BusReturnLevel busFX##N##LevelMenu{STRING_FOR_VOLUME_LEVEL, IDX}; \
 	PLACE_SDRAM_BSS fx_sends::BusReturnPan busFX##N##PanMenu{STRING_FOR_PAN, IDX}; \
 	PLACE_SDRAM_BSS fx_sends::BusMute busFX##N##MuteMenu{STRING_FOR_MUTED, IDX}; \
@@ -691,11 +706,9 @@ PLACE_SDRAM_BSS HorizontalMenu fxSendsMenu{
 	PLACE_SDRAM_BSS Submenu busFX##N##Menu{ \
 	    TITLE_STR, \
 	    { \
-	        &busFX##N##TypeMenu, \
-	        &busFX##N##RateMenu, \
-	        &busFX##N##DepthMenu, \
-	        &busFX##N##OffsetMenu, \
-	        &busFX##N##FeedbackMenu, \
+	        &busFX##N##S1Menu, \
+	        &busFX##N##S2Menu, \
+	        &busFX##N##S3Menu, \
 	        &busFX##N##LevelMenu, \
 	        &busFX##N##PanMenu, \
 	        &busFX##N##MuteMenu, \
@@ -709,6 +722,7 @@ DEFINE_BUS_FX_MENU(2, 1, STRING_FOR_BUS_FX_2)
 DEFINE_BUS_FX_MENU(3, 2, STRING_FOR_BUS_FX_3)
 DEFINE_BUS_FX_MENU(4, 3, STRING_FOR_BUS_FX_4)
 #undef DEFINE_BUS_FX_MENU
+#undef DEFINE_BUS_FX_SLOT
 
 PLACE_SDRAM_BSS Submenu busFXBankMenu{
     STRING_FOR_BUS_FX,

@@ -22,6 +22,8 @@
 
 namespace deluge::dsp::sends {
 
+static constexpr int32_t kBusFXSlots = 3;
+
 enum class BusFXKind : uint8_t {
 	NONE = 0,
 	BLOOM,

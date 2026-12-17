@@ -16,17 +16,18 @@ enum class BusParamKind : uint8_t { RATE = 0, DEPTH = 1, OFFSET = 2, FEEDBACK = 
 
 class BusFXType final : public Selection {
 public:
-	BusFXType(l10n::String newName, uint8_t busIdx) : Selection(newName), busIdx_(busIdx) {}
+	BusFXType(l10n::String newName, uint8_t busIdx, uint8_t slotIdx = 0)
+	    : Selection(newName), busIdx_(busIdx), slotIdx_(slotIdx) {}
 
 	void readCurrentValue() override {
 		AudioEngine::ensureSendBusFXInit();
-		this->setValue(static_cast<int32_t>(AudioEngine::gSendBusFX[busIdx_].params.kind));
+		this->setValue(static_cast<int32_t>(AudioEngine::gSendBusFX[busIdx_][slotIdx_].params.kind));
 	}
 
 	void writeCurrentValue() override {
 		AudioEngine::ensureSendBusFXInit();
 		const auto newKind = static_cast<deluge::dsp::sends::BusFXKind>(std::clamp<int32_t>(this->getValue(), 0, 6));
-		auto& slot = AudioEngine::gSendBusFX[busIdx_];
+		auto& slot = AudioEngine::gSendBusFX[busIdx_][slotIdx_];
 		if (slot.params.kind != newKind) {
 			slot.params.kind = newKind;
 			slot.resetState();
@@ -40,19 +41,20 @@ public:
 
 private:
 	uint8_t busIdx_;
+	uint8_t slotIdx_;
 };
 
 class BusFXParam final : public Integer {
 public:
-	BusFXParam(l10n::String newName, uint8_t busIdx, BusParamKind kind)
-	    : Integer(newName), busIdx_(busIdx), kind_(kind) {}
+	BusFXParam(l10n::String newName, uint8_t busIdx, BusParamKind kind, uint8_t slotIdx = 0)
+	    : Integer(newName), busIdx_(busIdx), kind_(kind), slotIdx_(slotIdx) {}
 
 	[[nodiscard]] int32_t getMinValue() const override { return 0; }
 	[[nodiscard]] int32_t getMaxValue() const override { return 50; }
 
 	void readCurrentValue() override {
 		AudioEngine::ensureSendBusFXInit();
-		const auto& p = AudioEngine::gSendBusFX[busIdx_].params;
+		const auto& p = AudioEngine::gSendBusFX[busIdx_][slotIdx_].params;
 		const float f = (kind_ == BusParamKind::RATE)       ? p.rate
 		                : (kind_ == BusParamKind::DEPTH)    ? p.depth
 		                : (kind_ == BusParamKind::OFFSET)   ? p.offset
@@ -63,7 +65,7 @@ public:
 	void writeCurrentValue() override {
 		AudioEngine::ensureSendBusFXInit();
 		const float f = std::clamp(static_cast<float>(this->getValue()) / 50.0f, 0.0f, 1.0f);
-		auto& p = AudioEngine::gSendBusFX[busIdx_].params;
+		auto& p = AudioEngine::gSendBusFX[busIdx_][slotIdx_].params;
 		if (kind_ == BusParamKind::RATE) {
 			p.rate = f;
 		}
@@ -81,6 +83,7 @@ public:
 private:
 	uint8_t busIdx_;
 	BusParamKind kind_;
+	uint8_t slotIdx_;
 };
 
 class BusReturnLevel final : public Integer {

@@ -829,17 +829,22 @@ q31_t getInputMonitoringGain(uint32_t offset) {
 }
 
 deluge::dsp::sends::SendBusMatrix gSendBuses{};
-PLACE_SDRAM_BSS deluge::dsp::sends::BusFXSlot gSendBusFX[deluge::dsp::sends::kNumSendBuses]{};
+PLACE_SDRAM_BSS deluge::dsp::sends::BusFXSlot gSendBusFX[deluge::dsp::sends::kNumSendBuses][deluge::dsp::sends::kBusFXSlots]{};
 deluge::dsp::sends::InspectOverlayState gSendInspectOverlay{};
 static bool gSendBusFXInited{false};
 SendBusProcessCallback sendBusProcessor{nullptr};
 
 void ensureSendBusFXInit() {
 	if (!gSendBusFXInited) {
-		gSendBusFX[0].params = {deluge::dsp::sends::BusFXKind::BLOOM, 0.35f, 0.80f, 0.50f, 0.55f};
-		gSendBusFX[1].params = {deluge::dsp::sends::BusFXKind::TREMOLO, 0.45f, 0.85f, 0.85f, 0.45f};
-		gSendBusFX[2].params = {deluge::dsp::sends::BusFXKind::OTT, 0.25f, 0.75f, 0.50f, 0.50f};
-		gSendBusFX[3].params = {deluge::dsp::sends::BusFXKind::WHAMMY, 0.12f, 1.00f, 1.00f, 0.40f};
+		gSendBusFX[0][0].params = {deluge::dsp::sends::BusFXKind::BLOOM, 0.35f, 0.80f, 0.50f, 0.55f};
+		gSendBusFX[1][0].params = {deluge::dsp::sends::BusFXKind::TREMOLO, 0.45f, 0.85f, 0.85f, 0.45f};
+		gSendBusFX[2][0].params = {deluge::dsp::sends::BusFXKind::OTT, 0.25f, 0.75f, 0.50f, 0.50f};
+		gSendBusFX[3][0].params = {deluge::dsp::sends::BusFXKind::WHAMMY, 0.12f, 1.00f, 1.00f, 0.40f};
+		for (int32_t b = 0; b < deluge::dsp::sends::kNumSendBuses; ++b) {
+			for (int32_t sl = 1; sl < deluge::dsp::sends::kBusFXSlots; ++sl) {
+				gSendBusFX[b][sl].params.kind = deluge::dsp::sends::BusFXKind::NONE;
+			}
+		}
 		gSendBusFXInited = true;
 	}
 }
@@ -847,7 +852,9 @@ void ensureSendBusFXInit() {
 static void defaultSendBusProcessor(int32_t busIdx, int32_t* interleavedLR, int32_t numFrames) {
 	ensureSendBusFXInit();
 	if (busIdx >= 0 && busIdx < deluge::dsp::sends::kNumSendBuses) {
-		gSendBusFX[busIdx].process(interleavedLR, numFrames);
+		for (int32_t sl = 0; sl < deluge::dsp::sends::kBusFXSlots; ++sl) {
+			gSendBusFX[busIdx][sl].process(interleavedLR, numFrames);
+		}
 	}
 }
 
