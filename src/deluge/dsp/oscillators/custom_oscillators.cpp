@@ -29,11 +29,13 @@ namespace deluge::dsp {
 
 namespace {
 inline float paramSignedToUnit(int32_t v) {
-	return std::clamp((static_cast<float>(v) + 2147483648.0f) / 4294967296.0f, 0.0f, 1.0f);
+	// LOCAL_OSC_A/B_WAVE_INDEX is hybrid: getFinalParameterValueHybrid() outputs [-2^30 .. +2^30]
+	return std::clamp((static_cast<float>(v) + 1073741824.0f) / 2147483648.0f, 0.0f, 1.0f);
 }
 
 inline float pulseWidthToUnit(uint32_t pw) {
-	return paramSignedToUnit(static_cast<int32_t>(pw));
+	// LOCAL_OSC_A/B_PHASE_WIDTH is half-precision hybrid: after lshiftAndSaturate<1>, unmodulated pw spans [0 .. 2^31-1]
+	return std::clamp(static_cast<float>(static_cast<int32_t>(pw)) * (1.0f / 2147483647.0f), 0.0f, 1.0f);
 }
 
 inline int32_t writeOscSample(int32_t q31Sample, int32_t* dst, bool applyAmplitude, int32_t& ampNow,
