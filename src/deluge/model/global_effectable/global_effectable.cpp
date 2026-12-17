@@ -1227,6 +1227,10 @@ deluge::vector<std::string_view> getModNames() {
 	    l10n::getView(STRING_FOR_GRAIN),     //<
 	    l10n::getView(STRING_FOR_TAPE),      //<
 	    l10n::getView(STRING_FOR_VINYL),     //<
+	    l10n::getView(STRING_FOR_WIDENER),   //<
+	    l10n::getView(STRING_FOR_AUTOWAH),   //<
+	    l10n::getView(STRING_FOR_TRANSIENT), //<
+	    l10n::getView(STRING_FOR_LOFI_CRUSH), //<
 	};
 }
 
