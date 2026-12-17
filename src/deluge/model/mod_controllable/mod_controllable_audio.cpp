@@ -459,6 +459,7 @@ void ModControllableAudio::processSRRAndBitcrushing(std::span<StereoSample> buff
 	}
 
 	// Fixed 4-bus FX Sends (per-clip UnpatchedParamSet levels, zero heap)
+	UnpatchedParamSet* unpatchedParams = paramManager->getUnpatchedParamSet();
 	const float s1 = deluge::dsp::sends::unpatchedQ31ToUnit(unpatchedParams->getValue(params::UNPATCHED_SEND_1));
 	const float s2 = deluge::dsp::sends::unpatchedQ31ToUnit(unpatchedParams->getValue(params::UNPATCHED_SEND_2));
 	const float s3 = deluge::dsp::sends::unpatchedQ31ToUnit(unpatchedParams->getValue(params::UNPATCHED_SEND_3));

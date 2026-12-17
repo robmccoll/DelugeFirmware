@@ -216,7 +216,7 @@ struct InspectOverlayState {
 // Serialize a single bus's config as compact XML attribute string (returns bytes written)
 inline int serializeBusXml(char* out, std::size_t outSize, int32_t busIdx, const BusState& st, const BusFXParams& fx) {
 	if (!out || outSize == 0 || busIdx < 0 || busIdx >= kNumSendBuses) return 0;
-	return std::snprintf(
+	return snprintf(
 	    out, outSize,
 	    "<sendBus index=\"%d\" fx=\"%s\" vol=\"%.4f\" pan=\"%.4f\" muted=\"%d\" soloed=\"%d\" "
 	    "rate=\"%.4f\" depth=\"%.4f\" offset=\"%.4f\" feedback=\"%.4f\" />",

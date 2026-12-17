@@ -2740,6 +2740,25 @@ bool SessionView::renderRow(ModelStack* modelStack, uint8_t yDisplay, RGB thisIm
 
 	if (clip) {
 
+		// Phase 2 FX Send Inspect Overlay: when inspecting FX1..FX4, light each clip row proportional to its send level
+		if (AudioEngine::gSendInspectOverlay.isActive() && clip->paramManager.containsAnyMainParamCollections()) {
+			const int32_t busIdx = AudioEngine::gSendInspectOverlay.heldBus;
+			const int32_t paramId = params::UNPATCHED_SEND_1 + busIdx;
+			const float amt =
+			    deluge::dsp::sends::unpatchedQ31ToUnit(clip->paramManager.getUnpatchedParamSet()->getValue(paramId));
+			const int32_t litCols = std::clamp<int32_t>(static_cast<int32_t>(std::round(amt * kDisplayWidth)), 0, kDisplayWidth);
+			const auto accent = deluge::dsp::sends::busAccentColour(busIdx);
+			for (int32_t xDisplay = 0; xDisplay < kDisplayWidth; xDisplay++) {
+				if (xDisplay < litCols) {
+					thisImage[xDisplay] = RGB{accent.r, accent.g, accent.b};
+				}
+				else {
+					thisImage[xDisplay] = RGB::monochrome(0);
+				}
+			}
+			return true;
+		}
+
 		// If user assigning MIDI controls and this Clip has a command assigned, flash pink
 		if (view.midiLearnFlashOn && ((Instrument*)clip->output)->midiInput.containsSomething()) {
 
