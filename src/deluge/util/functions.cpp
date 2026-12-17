@@ -1050,6 +1050,12 @@ char const* fxTypeToString(ModFXType fxType) {
 		return "vowelComb";
 	case ModFXType::TAPE_STOP:
 		return "tapeStop";
+	case ModFXType::TREMOLO:
+		return "tremolo";
+	case ModFXType::FREEZE:
+		return "freeze";
+	case ModFXType::WHAMMY:
+		return "whammy";
 
 	default:
 		return "none";
@@ -1146,6 +1152,15 @@ ModFXType stringToFXType(char const* string) {
 	}
 	else if (!strcmp(string, "tapeStop")) {
 		return ModFXType::TAPE_STOP;
+	}
+	else if (!strcmp(string, "tremolo")) {
+		return ModFXType::TREMOLO;
+	}
+	else if (!strcmp(string, "freeze")) {
+		return ModFXType::FREEZE;
+	}
+	else if (!strcmp(string, "whammy")) {
+		return ModFXType::WHAMMY;
 	}
 	else {
 		return ModFXType::NONE;

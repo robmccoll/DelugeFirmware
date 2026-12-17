@@ -141,6 +141,10 @@ void ModFXProcessor::processModFX(std::span<StereoSample> buffer, const ModFXTyp
 			processTapeStopFX(buffer, modFXRate, modFXDepth, unpatchedParams);
 			return;
 		}
+		if (modFXType == ModFXType::TREMOLO || modFXType == ModFXType::FREEZE || modFXType == ModFXType::WHAMMY) {
+			processPedalFX(modFXType, buffer, modFXRate, modFXDepth, unpatchedParams);
+			return;
+		}
 
 		LFOType modFXLFOWaveType{};
 		int32_t modFXDelayOffset{};
@@ -207,6 +211,9 @@ void ModFXProcessor::processModFX(std::span<StereoSample> buffer, const ModFXTyp
 		case ModFXType::DISPERSER:
 		case ModFXType::VOWEL_COMB:
 		case ModFXType::TAPE_STOP:
+		case ModFXType::TREMOLO:
+		case ModFXType::FREEZE:
+		case ModFXType::WHAMMY:
 			break;
 		case ModFXType::DIMENSION:
 			processModFXBuffer<ModFXType::DIMENSION>(buffer, modFXRate, modFXDepth, modFXLFOWaveType, modFXDelayOffset,
@@ -1158,4 +1165,41 @@ void ModFXProcessor::processTapeStopFX(std::span<StereoSample> buffer, int32_t m
 	    data, frames, tapeStopState, gTapeStopPool, this, offsetNorm, depthNorm, fbkNorm, rateNorm,
 	    []() { addOnceTask(tapeStopAllocTask, 10, 0.0, "tapeStopAlloc", RESOURCE_NONE); },
 	    []() { addOnceTask(tapeStopFreeTask, 10, 0.0, "tapeStopFree", RESOURCE_NONE); });
+}
+
+void ModFXProcessor::processPedalFX(ModFXType type, std::span<StereoSample> buffer, int32_t modFXRate,
+                                    int32_t modFXDepth, UnpatchedParamSet* unpatchedParams) {
+	if (buffer.empty()) {
+		return;
+	}
+	const float offsetNorm = unpatchedToUnit(getEffOffset(unpatchedParams));
+	const float fbkNorm = unpatchedToUnit(getEffFeedback(unpatchedParams));
+	const float depthNorm = std::clamp(static_cast<float>(modFXDepth) / static_cast<float>(ONE_Q31), 0.0f, 1.0f);
+	const float rateNorm = std::clamp(rateToHz(modFXRate, 0.0f, 1.0f), 0.0f, 1.0f);
+	auto* data = reinterpret_cast<int32_t*>(buffer.data());
+	const int32_t frames = static_cast<int32_t>(buffer.size());
+
+	if (type == ModFXType::TREMOLO) {
+		deluge::dsp::pedal::processTremolo(data, frames, tremoloState, offsetNorm, depthNorm, fbkNorm, rateNorm);
+		return;
+	}
+	if (!modFXBuffer) {
+		setupBuffer();
+		if (!modFXBuffer) {
+			return;
+		}
+	}
+	float* ringL = reinterpret_cast<float*>(modFXBuffer);
+	float* ringR = ringL + kModFXBufferSize;
+	if (type == ModFXType::FREEZE) {
+		deluge::dsp::pedal::processFreeze(
+		    data, frames, freezeState, gTapeStopPool, this, ringL, ringR, kModFXBufferSize, offsetNorm, depthNorm,
+		    fbkNorm, rateNorm,
+		    []() { addOnceTask(tapeStopAllocTask, 10, 0.0, "tapeStopAlloc", RESOURCE_NONE); },
+		    []() { addOnceTask(tapeStopFreeTask, 10, 0.0, "tapeStopFree", RESOURCE_NONE); });
+	}
+	else if (type == ModFXType::WHAMMY) {
+		deluge::dsp::pedal::processWhammy(data, frames, ringL, ringR, kModFXBufferSize, whammyState, offsetNorm,
+		                                  depthNorm, fbkNorm, rateNorm);
+	}
 }

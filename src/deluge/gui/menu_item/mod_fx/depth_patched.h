@@ -30,7 +30,7 @@ public:
 		return util::one_of(modControllable->getModFXType(),
 		                    {ModFXType::CHORUS, ModFXType::CHORUS_STEREO, ModFXType::GRAIN, ModFXType::PHASER,
 		                     ModFXType::WARBLE, ModFXType::DIMENSION, ModFXType::TAPE, ModFXType::VINYL, ModFXType::WIDENER,
-		                     ModFXType::AUTOWAH, ModFXType::TRANSIENT, ModFXType::LOFI_CRUSH, ModFXType::ROTARY, ModFXType::SAT_FUZZ, ModFXType::VOCODER, ModFXType::PITCH_SHIFT, ModFXType::ENSEMBLE, ModFXType::GLUE_EQ, ModFXType::GLITCH_STUT, ModFXType::DRIFT, ModFXType::BLOOM, ModFXType::CAB_SIM, ModFXType::LPG, ModFXType::SPECTRAL, ModFXType::FREQ_SHIFT, ModFXType::OTT, ModFXType::DISPERSER, ModFXType::VOWEL_COMB, ModFXType::TAPE_STOP});
+		                     ModFXType::AUTOWAH, ModFXType::TRANSIENT, ModFXType::LOFI_CRUSH, ModFXType::ROTARY, ModFXType::SAT_FUZZ, ModFXType::VOCODER, ModFXType::PITCH_SHIFT, ModFXType::ENSEMBLE, ModFXType::GLUE_EQ, ModFXType::GLITCH_STUT, ModFXType::DRIFT, ModFXType::BLOOM, ModFXType::CAB_SIM, ModFXType::LPG, ModFXType::SPECTRAL, ModFXType::FREQ_SHIFT, ModFXType::OTT, ModFXType::DISPERSER, ModFXType::VOWEL_COMB, ModFXType::TAPE_STOP, ModFXType::TREMOLO, ModFXType::FREEZE, ModFXType::WHAMMY});
 	}
 	[[nodiscard]] std::string_view getName() const override {
 		return modfx::getParamName(soundEditor.currentModControllable->getModFXType(), ModFXParam::DEPTH);

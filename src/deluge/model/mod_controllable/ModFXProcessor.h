@@ -23,6 +23,7 @@
 #include "dsp/west_coast_fx.h"
 #include "dsp/dubstep_fx.h"
 #include "dsp/tape_stop_fx.h"
+#include "dsp/pedal_fx.h"
 #include "dsp/stereo_sample.h"
 #include "modulation/lfo.h"
 #include "util/containers.h"
@@ -79,6 +80,8 @@ class ModFXProcessor {
 	                      UnpatchedParamSet* unpatchedParams);
 	void processTapeStopFX(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
 	                       UnpatchedParamSet* unpatchedParams);
+	void processPedalFX(ModFXType type, std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
+	                    UnpatchedParamSet* unpatchedParams);
 
 	uint32_t nextRand() {
 		fxRng ^= fxRng << 13;
@@ -173,6 +176,9 @@ public:
 	deluge::dsp::dubstep::DisperserState disperserState{};
 	deluge::dsp::dubstep::VowelCombState vowelCombState{};
 	deluge::dsp::tapestop::TapeStopState tapeStopState{};
+	deluge::dsp::pedal::TremoloState tremoloState{};
+	deluge::dsp::pedal::FreezeState freezeState{};
+	deluge::dsp::pedal::WhammyState whammyState{};
 	uint32_t fxRng{0x12345678u};
 	int32_t curModFXOffsetMod{0};
 	int32_t curModFXFeedbackMod{0};
