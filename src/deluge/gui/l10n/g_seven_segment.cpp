@@ -607,6 +607,10 @@ PLACE_SDRAM_DATA Language seven_segment{
         {STRING_FOR_COMB_SHORT, "COMB"},
         {STRING_FOR_MORPH, "MORP"},
         {STRING_FOR_MORPH_SHORT, "MORP"},
+        {STRING_FOR_HPF_MORPH, "HMRP"},
+        {STRING_FOR_LPF_MORPH, "LMRP"},
+        {STRING_FOR_PARAM_LOCAL_HPF_MORPH, "HMRP"},
+        {STRING_FOR_PARAM_LOCAL_LPF_MORPH, "LMRP"},
     },
     &built_in::english,
 };

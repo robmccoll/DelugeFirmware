@@ -103,5 +103,112 @@ check(len(hpf_opts) == fm_enums.index("OFF") - fm_enums.index("SVF_BAND") + 1, f
 # 6. EnvelopeCycleMode enum
 check("enum class EnvelopeCycleMode" in cxx, "EnvelopeCycleMode enum exists in definitions_cxx.hpp")
 
+
+# 7. Custom seven_segment.json & g_seven_segment.cpp coverage
+seg_keys = set(seg_raw["strings"].keys())
+g_seg_keys = set(re.findall(r"STRING_FOR_[A-Z0-9_]+", g_seg_text))
+custom_ss_keys = [
+    "STRING_FOR_HPF_MORPH",
+    "STRING_FOR_LPF_MORPH",
+    "STRING_FOR_PARAM_LOCAL_HPF_MORPH",
+    "STRING_FOR_PARAM_LOCAL_LPF_MORPH",
+    "STRING_FOR_MORPH",
+    "STRING_FOR_MORPH_SHORT",
+    "STRING_FOR_MS20",
+    "STRING_FOR_MS20_SHORT",
+    "STRING_FOR_COMB",
+    "STRING_FOR_COMB_SHORT",
+    "STRING_FOR_CYCLE",
+    "STRING_FOR_ENV_CYCLE_MENU_TITLE",
+    "STRING_FOR_FX_ORDER",
+    "STRING_FOR_FX_ORDER_MOD_DLY",
+    "STRING_FOR_FX_ORDER_DLY_MOD",
+    "STRING_FOR_FX_ORDER_SPLIT",
+]
+for k in custom_ss_keys:
+    check(k in seg_keys, f"{k} exists in seven_segment.json['strings']")
+    check(k in g_seg_keys, f"{k} exists in g_seven_segment.cpp")
+
+# 8. toString / fromString serialization symmetry (functions.cpp & filter_config.cpp)
+with open("src/deluge/util/functions.cpp") as f:
+    fn_cpp = f.read()
+
+# OscType round-trip
+osc_to_str_body = re.search(r"char const\* oscTypeToString\(OscType oscType\) \{(.*?)\n\}", fn_cpp, re.S).group(1)
+osc_from_str_body = re.search(r"OscType stringToOscType\(char const\* string\) \{(.*?)\n\}", fn_cpp, re.S).group(1)
+osc_to_map = dict(re.findall(r'case OscType::([A-Z0-9_]+):\s*return "([^"]+)";', osc_to_str_body))
+osc_from_map = dict(re.findall(r'strcmp\(string, "([^"]+)"\)\)\s*\{\s*return OscType::([A-Z0-9_]+);', osc_from_str_body))
+for o in osc_enums:
+    check(o in osc_to_map, f"oscTypeToString handles OscType::{o}")
+    if o in osc_to_map:
+        s = osc_to_map[o]
+        if o == "TRIANGLE":
+            check(s == "triangle", "oscTypeToString(TRIANGLE) == 'triangle' (default fallback in stringToOscType)")
+        else:
+            check(osc_from_map.get(s) == o, f"stringToOscType('{s}') == OscType::{o}")
+
+# LFOType round-trip
+m_lfo = re.search(r"enum class LFOType : uint8_t \{(.*?)\};", cxx, re.S)
+lfo_enums = [x.strip().split("//")[0].strip().rstrip(",") for x in m_lfo.group(1).splitlines() if x.strip() and not x.strip().startswith("//")]
+lfo_to_body = re.search(r"char const\* lfoTypeToString\(LFOType oscType\) \{(.*?)\n\}", fn_cpp, re.S).group(1)
+lfo_from_body = re.search(r"LFOType stringToLFOType\(char const\* string\) \{(.*?)\n\}", fn_cpp, re.S).group(1)
+lfo_to_map = dict(re.findall(r'case LFOType::([A-Z0-9_]+):\s*return "([^"]+)";', lfo_to_body))
+lfo_from_map = dict(re.findall(r'strcmp\(string, "([^"]+)"\)\)\s*\{\s*return LFOType::([A-Z0-9_]+);', lfo_from_body))
+for l in lfo_enums:
+    if l == "TRIANGLE":
+        continue  # default fallback
+    check(l in lfo_to_map, f"lfoTypeToString handles LFOType::{l}")
+    if l in lfo_to_map:
+        check(lfo_from_map.get(lfo_to_map[l]) == l, f"stringToLFOType('{lfo_to_map[l]}') == LFOType::{l}")
+
+# ModFXType round-trip
+fx_to_body = re.search(r"char const\* fxTypeToString\(ModFXType fxType\) \{(.*?)\n\}", fn_cpp, re.S).group(1)
+fx_from_body = re.search(r"ModFXType stringToFXType\(char const\* string\) \{(.*?)\n\}", fn_cpp, re.S).group(1)
+fx_to_map = dict(re.findall(r'case ModFXType::([A-Z0-9_]+):\s*return "([^"]+)";', fx_to_body))
+fx_from_map = dict(re.findall(r'strcmp\(string, "([^"]+)"\)\)\s*\{\s*return ModFXType::([A-Z0-9_]+);', fx_from_body))
+for mfx in mfx_enums:
+    if mfx == "NONE":
+        continue  # default fallback
+    check(mfx in fx_to_map, f"fxTypeToString handles ModFXType::{mfx}")
+    if mfx in fx_to_map:
+        check(fx_from_map.get(fx_to_map[mfx]) == mfx, f"stringToFXType('{fx_to_map[mfx]}') == ModFXType::{mfx}")
+
+# FilterMode map coverage
+with open("src/deluge/model/mod_controllable/filters/filter_config.cpp") as f:
+    fc_cpp = f.read()
+fm_map = dict(re.findall(r'\{FilterMode::([A-Z0-9_]+),\s*"([^"]+)"\}', fc_cpp))
+for fm in fm_enums:
+    check(fm in fm_map, f"filterMap handles FilterMode::{fm}")
+check(len(fm_map) == len(set(fm_map.values())), "filterMap string values are unique (lossless round-trip)")
+
+# PatchSource string coverage & 4-char short names
+m_ps = re.search(r"enum class PatchSource : uint8_t \{(.*?)\};", cxx, re.S)
+ps_enums = [
+    x.strip().split("=")[0].split(",")[0].strip()
+    for x in m_ps.group(1).splitlines()
+    if x.strip() and not x.strip().startswith("//")
+]
+ps_enums = [p for p in ps_enums if p not in ("NONE", "SOON", "NOT_AVAILABLE")]
+ps_to_body = re.search(r"char const\* sourceToString\(PatchSource source\) \{(.*?)\n\}", fn_cpp, re.S).group(1)
+ps_short_body = re.search(r"char const\* sourceToStringShort\(PatchSource source\) \{(.*?)\n\}", fn_cpp, re.S).group(1)
+ps_oled_body = re.search(r"char const\* getSourceDisplayNameForOLED\(PatchSource s\) \{(.*?)\n\}", fn_cpp, re.S).group(1)
+ps_to_map = dict(re.findall(r'case PatchSource::([A-Z0-9_]+):\s*return "([^"]+)";', ps_to_body))
+ps_short_map = dict(re.findall(r'case PatchSource::([A-Z0-9_]+):\s*return "([^"]+)";', ps_short_body))
+for ps in ps_enums:
+    check(ps in ps_to_map, f"sourceToString handles PatchSource::{ps}")
+    check(ps in ps_short_map and len(ps_short_map[ps]) == 4, f"sourceToStringShort(PatchSource::{ps}) == '{ps_short_map.get(ps)}' (4 chars)")
+    check(f"case PatchSource::{ps}:" in ps_oled_body, f"getSourceDisplayNameForOLED handles PatchSource::{ps}")
+check(len(ps_to_map) == len(set(ps_to_map.values())), "sourceToString values are unique (lossless stringToSource)")
+
+# 9. XML read/write parity for FXOrder, EnvelopeCycleMode, and 6 new mod destinations
+with open("src/deluge/processing/sound/sound.cpp") as f:
+    sound_cpp = f.read()
+with open("src/deluge/model/mod_controllable/mod_controllable_audio.cpp") as f:
+    mca_cpp = f.read()
+for attr in ["oscAChar", "oscBChar", "noiseColorMod", "modFXOffsetMod", "modFXFeedbackMod", "busFoldMod"]:
+    check(f'"{attr}"' in sound_cpp and f'writeParamAsAttribute(writer, "{attr}"' in sound_cpp, f"Mod dest '{attr}' read & written in sound.cpp")
+check('"fxOrder"' in sound_cpp and '"fxOrder"' in ge_cpp and 'writeAttribute("fxOrder"' in mca_cpp, "fxOrder read in sound.cpp/global_effectable.cpp and written in mod_controllable_audio.cpp")
+check("attrName[3] = static_cast<char>('1' + e)" in sound_cpp and 'strncmp(tagName, "env", 3)' in sound_cpp, "env1Cycle..env4Cycle read & written in sound.cpp")
+
 print(f"\n=== STATIC AUDIT COMPLETE: {len(errors)} FAILURES ===")
 sys.exit(1 if errors else 0)
