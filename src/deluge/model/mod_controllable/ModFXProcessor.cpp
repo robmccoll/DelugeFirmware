@@ -16,6 +16,7 @@
  */
 
 #include "ModFXProcessor.h"
+#include "OSLikeStuff/scheduler_api.h"
 #include "definitions_cxx.hpp"
 #include "mem_functions.h"
 #include "memory/general_memory_allocator.h"
@@ -136,6 +137,10 @@ void ModFXProcessor::processModFX(std::span<StereoSample> buffer, const ModFXTyp
 			processDubstepFX(modFXType, buffer, modFXRate, modFXDepth, unpatchedParams);
 			return;
 		}
+		if (modFXType == ModFXType::TAPE_STOP) {
+			processTapeStopFX(buffer, modFXRate, modFXDepth, unpatchedParams);
+			return;
+		}
 
 		LFOType modFXLFOWaveType{};
 		int32_t modFXDelayOffset{};
@@ -201,6 +206,7 @@ void ModFXProcessor::processModFX(std::span<StereoSample> buffer, const ModFXTyp
 		case ModFXType::OTT:
 		case ModFXType::DISPERSER:
 		case ModFXType::VOWEL_COMB:
+		case ModFXType::TAPE_STOP:
 			break;
 		case ModFXType::DIMENSION:
 			processModFXBuffer<ModFXType::DIMENSION>(buffer, modFXRate, modFXDepth, modFXLFOWaveType, modFXDelayOffset,
@@ -1112,4 +1118,44 @@ void ModFXProcessor::processDubstepFX(ModFXType type, std::span<StereoSample> bu
 	float* ringR = ringL + kModFXBufferSize;
 	deluge::dsp::dubstep::processVowelComb(data, frames, ringL, ringR, kModFXBufferSize, vowelCombState, offsetNorm,
 	                                       depthNorm, fbkNorm, rateNorm);
+}
+
+namespace {
+deluge::dsp::tapestop::SharedPool gTapeStopPool{};
+
+void tapeStopAllocTask() {
+	gTapeStopPool.allocatePages([](std::size_t bytes) -> void* { return delugeAlloc(bytes); });
+	if (gTapeStopPool.pendingOwner.load(std::memory_order_acquire) == nullptr
+	    && gTapeStopPool.owner.load(std::memory_order_acquire) == nullptr) {
+		gTapeStopPool.freeAllPages([](void* p) { delugeDealloc(p); });
+	}
+}
+
+void tapeStopFreeTask() {
+	if (gTapeStopPool.owner.load(std::memory_order_acquire) == nullptr
+	    && gTapeStopPool.pendingOwner.load(std::memory_order_acquire) == nullptr) {
+		gTapeStopPool.freeAllPages([](void* p) { delugeDealloc(p); });
+	}
+	else {
+		gTapeStopPool.freePending.store(false, std::memory_order_release);
+	}
+}
+} // namespace
+
+void ModFXProcessor::processTapeStopFX(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
+                                       UnpatchedParamSet* unpatchedParams) {
+	if (buffer.empty()) {
+		return;
+	}
+	const float offsetNorm = unpatchedToUnit(getEffOffset(unpatchedParams));
+	const float fbkNorm = unpatchedToUnit(getEffFeedback(unpatchedParams));
+	const float depthNorm = std::clamp(static_cast<float>(modFXDepth) / static_cast<float>(ONE_Q31), 0.0f, 1.0f);
+	const float rateNorm = std::clamp(rateToHz(modFXRate, 0.0f, 1.0f), 0.0f, 1.0f);
+	auto* data = reinterpret_cast<int32_t*>(buffer.data());
+	const int32_t frames = static_cast<int32_t>(buffer.size());
+
+	deluge::dsp::tapestop::processTapeStop(
+	    data, frames, tapeStopState, gTapeStopPool, this, offsetNorm, depthNorm, fbkNorm, rateNorm,
+	    []() { addOnceTask(tapeStopAllocTask, 10, 0.0, "tapeStopAlloc", RESOURCE_NONE); },
+	    []() { addOnceTask(tapeStopFreeTask, 10, 0.0, "tapeStopFree", RESOURCE_NONE); });
 }

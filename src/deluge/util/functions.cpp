@@ -1048,6 +1048,8 @@ char const* fxTypeToString(ModFXType fxType) {
 		return "disperser";
 	case ModFXType::VOWEL_COMB:
 		return "vowelComb";
+	case ModFXType::TAPE_STOP:
+		return "tapeStop";
 
 	default:
 		return "none";
@@ -1141,6 +1143,9 @@ ModFXType stringToFXType(char const* string) {
 	}
 	else if (!strcmp(string, "vowelComb")) {
 		return ModFXType::VOWEL_COMB;
+	}
+	else if (!strcmp(string, "tapeStop")) {
+		return ModFXType::TAPE_STOP;
 	}
 	else {
 		return ModFXType::NONE;

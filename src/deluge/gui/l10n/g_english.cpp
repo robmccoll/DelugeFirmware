@@ -1066,6 +1066,7 @@ PLACE_SDRAM_DATA Language english{
         {STRING_FOR_OTT, "OTT"},
         {STRING_FOR_DISPERSER, "Dispersr"},
         {STRING_FOR_VOWEL_COMB, "VowelCmb"},
+        {STRING_FOR_TAPE_STOP, "TapeStop"},
         {STRING_FOR_CYCLE, "Cycle"},
         {STRING_FOR_ENV_CYCLE_MENU_TITLE, "Env {} cycle"},
         {STRING_FOR_MS20, "MS-20"},

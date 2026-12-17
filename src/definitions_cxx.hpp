@@ -460,7 +460,8 @@ enum class ModFXType : uint8_t {
 	FREQ_SHIFT,
 	OTT,
 	DISPERSER,
-	VOWEL_COMB, // Look below if you want to add another one
+	VOWEL_COMB,
+	TAPE_STOP, // Look below if you want to add another one
 };
 
 enum class FXOrder : uint8_t {
@@ -468,7 +469,7 @@ enum class FXOrder : uint8_t {
 	DLY_PRE_MOD = 1,
 	SPLIT_DLY = 2,
 };
-constexpr int32_t kNumModFXTypes = util::to_underlying(ModFXType::VOWEL_COMB) + 1;
+constexpr int32_t kNumModFXTypes = util::to_underlying(ModFXType::TAPE_STOP) + 1;
 
 enum class SynthMode : uint8_t {
 	SUBTRACTIVE,
