@@ -829,32 +829,63 @@ q31_t getInputMonitoringGain(uint32_t offset) {
 }
 
 deluge::dsp::sends::SendBusMatrix gSendBuses{};
-PLACE_SDRAM_BSS deluge::dsp::sends::BusFXSlot gSendBusFX[deluge::dsp::sends::kNumSendBuses][deluge::dsp::sends::kBusFXSlots]{};
+PLACE_SDRAM_BSS ModFXProcessor gSendBusFX[deluge::dsp::sends::kNumSendBuses][deluge::dsp::sends::kBusFXSlots]{};
+PLACE_SDRAM_BSS BusModFXConfig gSendBusFXConfig[deluge::dsp::sends::kNumSendBuses][deluge::dsp::sends::kBusFXSlots]{};
 deluge::dsp::sends::InspectOverlayState gSendInspectOverlay{};
 static bool gSendBusFXInited{false};
 SendBusProcessCallback sendBusProcessor{nullptr};
 
 void ensureSendBusFXInit() {
 	if (!gSendBusFXInited) {
-		gSendBusFX[0][0].params = {deluge::dsp::sends::BusFXKind::BLOOM, 0.35f, 0.80f, 0.50f, 0.55f};
-		gSendBusFX[1][0].params = {deluge::dsp::sends::BusFXKind::TREMOLO, 0.45f, 0.85f, 0.85f, 0.45f};
-		gSendBusFX[2][0].params = {deluge::dsp::sends::BusFXKind::OTT, 0.25f, 0.75f, 0.50f, 0.50f};
-		gSendBusFX[3][0].params = {deluge::dsp::sends::BusFXKind::WHAMMY, 0.12f, 1.00f, 1.00f, 0.40f};
+		gSendBusFXConfig[0][0] = {ModFXType::BLOOM, 121739, 841813590, 0, 214748364};
+		gSendBusFXConfig[1][0] = {ModFXType::TREMOLO, 172000, 894426940, 1503238553, -214748364};
+		gSendBusFXConfig[2][0] = {ModFXType::OTT, 80000, 789200241, 0, 0};
+		gSendBusFXConfig[3][0] = {ModFXType::WHAMMY, 32000, 1052266988, 2147483647, -429496729};
 		for (int32_t b = 0; b < deluge::dsp::sends::kNumSendBuses; ++b) {
 			for (int32_t sl = 1; sl < deluge::dsp::sends::kBusFXSlots; ++sl) {
-				gSendBusFX[b][sl].params.kind = deluge::dsp::sends::BusFXKind::NONE;
+				gSendBusFXConfig[b][sl] = BusModFXConfig{};
 			}
 		}
 		gSendBusFXInited = true;
 	}
 }
 
+void setSendBusFXType(uint8_t busIdx, uint8_t slotIdx, ModFXType newType) {
+	ensureSendBusFXInit();
+	if (busIdx >= deluge::dsp::sends::kNumSendBuses || slotIdx >= deluge::dsp::sends::kBusFXSlots) {
+		return;
+	}
+	auto& cfg = gSendBusFXConfig[busIdx][slotIdx];
+	auto& proc = gSendBusFX[busIdx][slotIdx];
+	if (cfg.type == newType) {
+		return;
+	}
+	cfg.type = newType;
+	proc.resetMemory();
+	if (newType == ModFXType::NONE || newType == ModFXType::GRAIN) {
+		proc.disableBuffer();
+		return;
+	}
+	if (newType == ModFXType::CHORUS || newType == ModFXType::CHORUS_STEREO || newType == ModFXType::FLANGER
+	    || newType == ModFXType::WARBLE || newType == ModFXType::DIMENSION) {
+		proc.setupBuffer();
+	}
+}
+
 static void defaultSendBusProcessor(int32_t busIdx, int32_t* interleavedLR, int32_t numFrames) {
 	ensureSendBusFXInit();
-	if (busIdx >= 0 && busIdx < deluge::dsp::sends::kNumSendBuses) {
-		for (int32_t sl = 0; sl < deluge::dsp::sends::kBusFXSlots; ++sl) {
-			gSendBusFX[busIdx][sl].process(interleavedLR, numFrames);
+	if (busIdx < 0 || busIdx >= deluge::dsp::sends::kNumSendBuses || !interleavedLR || numFrames <= 0) {
+		return;
+	}
+	std::span<StereoSample> span{reinterpret_cast<StereoSample*>(interleavedLR), static_cast<size_t>(numFrames)};
+	int32_t dummyPostFXVolume = 1 << 30;
+	for (int32_t sl = 0; sl < deluge::dsp::sends::kBusFXSlots; ++sl) {
+		const auto& cfg = gSendBusFXConfig[busIdx][sl];
+		if (cfg.type == ModFXType::NONE || cfg.type == ModFXType::GRAIN) {
+			continue;
 		}
+		gSendBusFX[busIdx][sl].processModFX(span, cfg.type, cfg.rate, cfg.depth, &dummyPostFXVolume, nullptr, true,
+		                                    cfg.offset, cfg.feedback, true);
 	}
 }
 

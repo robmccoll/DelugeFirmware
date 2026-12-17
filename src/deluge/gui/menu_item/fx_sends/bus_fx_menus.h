@@ -5,7 +5,9 @@
 #include "gui/menu_item/integer.h"
 #include "gui/menu_item/selection.h"
 #include "gui/menu_item/toggle.h"
+#include "model/mod_controllable/ModFXProcessor.h"
 #include "processing/engines/audio_engine.h"
+#include "util/functions.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -21,22 +23,17 @@ public:
 
 	void readCurrentValue() override {
 		AudioEngine::ensureSendBusFXInit();
-		this->setValue(static_cast<int32_t>(AudioEngine::gSendBusFX[busIdx_][slotIdx_].params.kind));
+		this->setValue(static_cast<int32_t>(AudioEngine::gSendBusFXConfig[busIdx_][slotIdx_].type));
 	}
 
 	void writeCurrentValue() override {
-		AudioEngine::ensureSendBusFXInit();
-		const auto newKind = static_cast<deluge::dsp::sends::BusFXKind>(std::clamp<int32_t>(this->getValue(), 0, 6));
-		auto& slot = AudioEngine::gSendBusFX[busIdx_][slotIdx_];
-		if (slot.params.kind != newKind) {
-			slot.params.kind = newKind;
-			slot.resetState();
-		}
+		const auto newType = this->getValue<ModFXType>();
+		AudioEngine::setSendBusFXType(busIdx_, slotIdx_, newType);
 	}
 
 	deluge::vector<std::string_view> getOptions(OptType optType) override {
 		(void)optType;
-		return {"Off", "Bloom", "Tremolo", "OTT", "Whammy", "LPG", "Drift"};
+		return modfx::getModNames();
 	}
 
 private:
@@ -54,29 +51,48 @@ public:
 
 	void readCurrentValue() override {
 		AudioEngine::ensureSendBusFXInit();
-		const auto& p = AudioEngine::gSendBusFX[busIdx_][slotIdx_].params;
-		const float f = (kind_ == BusParamKind::RATE)       ? p.rate
-		                : (kind_ == BusParamKind::DEPTH)    ? p.depth
-		                : (kind_ == BusParamKind::OFFSET)   ? p.offset
-		                                                    : p.feedback;
-		this->setValue(std::clamp<int32_t>(static_cast<int32_t>(std::lround(std::clamp(f, 0.0f, 1.0f) * 50.0f)), 0, 50));
+		const auto& cfg = AudioEngine::gSendBusFXConfig[busIdx_][slotIdx_];
+		if (kind_ == BusParamKind::DEPTH) {
+			// Match ModFX 1 unmodulated GLOBAL_MOD_FX_DEPTH range: [0 .. 1,052,266,988]
+			constexpr double kDepthMax = 1052266988.0;
+			int32_t v = static_cast<int32_t>(
+			    std::lround(std::clamp(static_cast<double>(cfg.depth) / kDepthMax, 0.0, 1.0) * 50.0));
+			this->setValue(std::clamp<int32_t>(v, 0, 50));
+		}
+		else if (kind_ == BusParamKind::RATE) {
+			// Match ModFX 1 unmodulated GLOBAL_MOD_FX_RATE exponential range (16 octaves centered at 121,739)
+			if (cfg.rate <= 475) {
+				this->setValue(0);
+			}
+			else {
+				const double octaves = std::log2(static_cast<double>(cfg.rate) / 121739.0);
+				int32_t v = static_cast<int32_t>(std::lround(std::clamp((octaves + 8.0) / 16.0, 0.0, 1.0) * 50.0));
+				this->setValue(std::clamp<int32_t>(v, 0, 50));
+			}
+		}
+		else {
+			const int32_t raw = (kind_ == BusParamKind::OFFSET) ? cfg.offset : cfg.feedback;
+			int64_t norm = (static_cast<int64_t>(raw) + 2147483648LL) * 50LL;
+			this->setValue(std::clamp<int32_t>(static_cast<int32_t>(norm >> 32), 0, 50));
+		}
 	}
 
 	void writeCurrentValue() override {
 		AudioEngine::ensureSendBusFXInit();
-		const float f = std::clamp(static_cast<float>(this->getValue()) / 50.0f, 0.0f, 1.0f);
-		auto& p = AudioEngine::gSendBusFX[busIdx_][slotIdx_].params;
-		if (kind_ == BusParamKind::RATE) {
-			p.rate = f;
+		const int32_t v = std::clamp<int32_t>(this->getValue(), 0, 50);
+		auto& cfg = AudioEngine::gSendBusFXConfig[busIdx_][slotIdx_];
+		if (kind_ == BusParamKind::DEPTH) {
+			cfg.depth = static_cast<int32_t>((static_cast<int64_t>(v) * 1052266988LL) / 50LL);
 		}
-		else if (kind_ == BusParamKind::DEPTH) {
-			p.depth = f;
+		else if (kind_ == BusParamKind::RATE) {
+			const int32_t adj = static_cast<int32_t>(((static_cast<int64_t>(v) - 25LL) * 1073741824LL) / 50LL);
+			cfg.rate = getFinalParameterValueExp(121739, adj);
 		}
 		else if (kind_ == BusParamKind::OFFSET) {
-			p.offset = f;
+			cfg.offset = static_cast<int32_t>((static_cast<int64_t>(v) * 4294967295LL) / 50LL - 2147483648LL);
 		}
 		else {
-			p.feedback = f;
+			cfg.feedback = static_cast<int32_t>((static_cast<int64_t>(v) * 4294967295LL) / 50LL - 2147483648LL);
 		}
 	}
 

@@ -22,6 +22,7 @@
 #include "dsp/compressor/rms_feedback.h"
 #include "dsp/send_bus_matrix.h"
 #include "dsp/send_bus_ui.h"
+#include "model/mod_controllable/ModFXProcessor.h"
 #include "dsp/envelope_follower/absolute_value.h"
 #include "memory/fast_allocator.h"
 #include "memory/object_pool.h"
@@ -256,8 +257,17 @@ void midiGateOutputTimerFired();
 /// Fixed 4-bus FX Send/Return matrix (FX1..FX4)
 extern deluge::dsp::sends::SendBusMatrix gSendBuses;
 extern deluge::dsp::sends::InspectOverlayState gSendInspectOverlay;
-extern deluge::dsp::sends::BusFXSlot gSendBusFX[deluge::dsp::sends::kNumSendBuses][deluge::dsp::sends::kBusFXSlots];
+struct BusModFXConfig {
+	ModFXType type{ModFXType::NONE};
+	int32_t rate{121739};     // matches ModFX 1 neutral (16-oct exp)
+	int32_t depth{526133494}; // matches ModFX 1 neutral (0..1,052,266,988)
+	int32_t offset{0};        // matches ModFX 1 signed Q31
+	int32_t feedback{0};      // matches ModFX 1 signed Q31
+};
+extern ModFXProcessor gSendBusFX[deluge::dsp::sends::kNumSendBuses][deluge::dsp::sends::kBusFXSlots];
+extern BusModFXConfig gSendBusFXConfig[deluge::dsp::sends::kNumSendBuses][deluge::dsp::sends::kBusFXSlots];
 void ensureSendBusFXInit();
+void setSendBusFXType(uint8_t busIdx, uint8_t slotIdx, ModFXType newType);
 using SendBusProcessCallback = void (*)(int32_t busIdx, int32_t* interleavedLR, int32_t numFrames);
 void setSendBusProcessor(SendBusProcessCallback cb);
 } // namespace AudioEngine

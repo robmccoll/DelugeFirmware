@@ -851,6 +851,19 @@ void ModFXProcessor::resetMemory() {
 	ensembleState = {};
 	glueEQState = {};
 	glitchState = {};
+	bloomState = {};
+	driftState = {};
+	cabSimState = {};
+	lpgState = {};
+	spectralState = {};
+	freqShiftState = {};
+	ottState = {};
+	disperserState = {};
+	vowelCombState = {};
+	tapeStopState = {};
+	tremoloState = {};
+	freezeState = {};
+	whammyState = {};
 }
 
 void ModFXProcessor::setupBuffer() {
