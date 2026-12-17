@@ -937,17 +937,10 @@ void ModFXProcessor::processSatFuzz(std::span<StereoSample> buffer, int32_t modF
 	if (buffer.empty()) {
 		return;
 	}
-	int32_t rawOffset = unpatchedParams ? unpatchedParams->getValue(params::UNPATCHED_MOD_FX_OFFSET) : 0;
-	int32_t rawFbk = unpatchedParams ? unpatchedParams->getValue(params::UNPATCHED_MOD_FX_FEEDBACK) : 0;
-	if (useModFXSlotOverride) {
-		rawOffset = slotOffsetOverride;
-		rawFbk = slotFeedbackOverride;
-	}
-	constexpr float kInvQ31 = 1.0f / 2147483648.0f;
-	const float offsetNorm = std::clamp(static_cast<float>(rawOffset) * kInvQ31 * 0.5f + 0.5f, 0.0f, 1.0f);
-	const float depthNorm = std::clamp(static_cast<float>(modFXDepth) * kInvQ31 * 0.5f + 0.5f, 0.0f, 1.0f);
-	const float fbkNorm = std::clamp(static_cast<float>(rawFbk) * kInvQ31 * 0.5f + 0.5f, 0.0f, 1.0f);
-	const float rateNorm = std::clamp(static_cast<float>(modFXRate) * kInvQ31 * 0.5f + 0.5f, 0.0f, 1.0f);
+	const float offsetNorm = unpatchedToUnit(getEffOffset(unpatchedParams));
+	const float fbkNorm = unpatchedToUnit(getEffFeedback(unpatchedParams));
+	const float depthNorm = std::clamp(static_cast<float>(modFXDepth) / static_cast<float>(ONE_Q31), 0.0f, 1.0f);
+	const float rateNorm = std::clamp(rateToHz(modFXRate, 0.0f, 1.0f), 0.0f, 1.0f);
 
 	deluge::dsp::satfuzz::processStereo(reinterpret_cast<int32_t*>(buffer.data()), static_cast<int32_t>(buffer.size()),
 	                                    satFuzzState, offsetNorm, depthNorm, fbkNorm, rateNorm);
