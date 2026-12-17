@@ -41,7 +41,9 @@ q31_t CombFilter::setConfig(q31_t frequency, q31_t resonance, FilterMode /*mode*
 
 	// Morph (0 .. ONE_Q31) sweeps feedback polarity: +1 (morph=0) -> 0 (morph=0.5) -> -1 (morph=1)
 	q31_t m = std::clamp<q31_t>(morph, 0, ONE_Q31);
-	q31_t polarity = (m > (ONE_Q31 >> 1)) ? -((m - (ONE_Q31 >> 1)) << 1) : (((ONE_Q31 >> 1) - m) << 1);
+	int64_t half = static_cast<int64_t>(ONE_Q31 >> 1);
+	int64_t pol64 = (half - static_cast<int64_t>(m)) * 2LL;
+	q31_t polarity = static_cast<q31_t>(std::clamp<int64_t>(pol64, -ONE_Q31, ONE_Q31));
 	feedback = multiply_32x32_rshift32(resMag, polarity) << 1;
 
 	return filterGain;

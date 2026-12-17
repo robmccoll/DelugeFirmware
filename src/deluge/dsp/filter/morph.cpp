@@ -25,7 +25,8 @@ q31_t MorphFilter::setConfig(q31_t freq, q31_t res, FilterMode /*mode*/, q31_t m
 	constexpr q31_t POINT_25 = ONE_Q31 * 0.25;
 	fc = fc + multiply_32x32_rshift32(fc, POINT_25);
 
-	q = (ONE_Q31 - 4 * res);
+	q31_t resClamped = std::clamp<q31_t>(res, 0, ONE_Q31 >> 2);
+	q = ONE_Q31 - (resClamped << 2);
 	in = (q >> 1) + (ONE_Q31 >> 1);
 	q = multiply_32x32_rshift32_rounded(q, q) << 1;
 
@@ -65,7 +66,7 @@ q31_t MorphFilter::setConfig(q31_t freq, q31_t res, FilterMode /*mode*/, q31_t m
 		outGain = bpGain + (multiply_32x32_rshift32(lpHpGain - bpGain, t) << 1);
 	}
 	else {
-		q31_t t = std::min<q31_t>((m - TWO_THIRDS) * 3, ONE_Q31);
+		q31_t t = static_cast<q31_t>(std::min<int64_t>(static_cast<int64_t>(m - TWO_THIRDS) * 3LL, ONE_Q31));
 		// Notch = 0.85 * low + 0.85 * high at t=1 (preserves passband level while cancelling fc peak)
 		q31_t lowTarget = (t >> 1) + (t >> 2) + (t >> 3); // ~0.875 * t
 		c_low = lowTarget;

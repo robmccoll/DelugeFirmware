@@ -224,7 +224,7 @@ void renderSuperSaw(uint32_t* extraPhases, uint32_t* startPhase, int32_t amplitu
 
 			int32_t sideSum = 0;
 			for (int k = 0; k < 6; ++k) {
-				sideSum += static_cast<int32_t>((p[k] - 2147483648u) >> 3);
+				sideSum += static_cast<int32_t>(p[k] - 2147483648u) >> 3;
 				p[k] += incs[k];
 			}
 
@@ -495,9 +495,9 @@ void renderWavefolder(uint32_t* startPhase, int32_t amplitude, int32_t* bufferSt
 
 	for (int32_t i = 0; i < numSamples; ++i) {
 		int32_t core = lookupSineQ31(phase) >> 12; // [-524288, +524287]
-		int32_t foldedPhase = (core * driveQ12) + biasPhase;
+		uint32_t foldedPhase = static_cast<uint32_t>(static_cast<int64_t>(core) * driveQ12) + static_cast<uint32_t>(biasPhase);
 		// Subtract DC offset of sin(biasPhase) so quiet notes stay centered
-		int32_t folded = lookupSineQ31(static_cast<uint32_t>(foldedPhase));
+		int32_t folded = lookupSineQ31(foldedPhase);
 		writeOscSample(folded, dst++, applyAmplitude, ampNow, ampInc);
 		phase += phaseIncrement;
 	}
