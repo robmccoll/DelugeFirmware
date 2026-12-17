@@ -1209,7 +1209,7 @@ void GlobalEffectable::processFXForGlobalEffectable(std::span<StereoSample> buff
 	// seems kinda dumb
 	if (util::one_of(modFXTypeNow, {ModFXType::CHORUS_STEREO, ModFXType::CHORUS, ModFXType::FLANGER, ModFXType::WARBLE,
 	                                ModFXType::DIMENSION, ModFXType::TAPE, ModFXType::VINYL, ModFXType::WIDENER,
-	                                ModFXType::AUTOWAH, ModFXType::TRANSIENT, ModFXType::LOFI_CRUSH, ModFXType::ROTARY, ModFXType::SAT_FUZZ})) {
+	                                ModFXType::AUTOWAH, ModFXType::TRANSIENT, ModFXType::LOFI_CRUSH, ModFXType::ROTARY, ModFXType::SAT_FUZZ, ModFXType::VOCODER, ModFXType::PITCH_SHIFT, ModFXType::ENSEMBLE, ModFXType::GLUE_EQ, ModFXType::GLITCH_STUT})) {
 		modfx.setupBuffer();
 		disableGrain();
 	}
@@ -1248,7 +1248,12 @@ deluge::vector<std::string_view> getModNames() {
 	    l10n::getView(STRING_FOR_TRANSIENT), //<
 	    l10n::getView(STRING_FOR_LOFI_CRUSH), //<
 	    l10n::getView(STRING_FOR_ROTARY),     //<
-	    l10n::getView(STRING_FOR_SAT_FUZZ),   //<
+	    l10n::getView(STRING_FOR_SAT_FUZZ),     //<
+	    l10n::getView(STRING_FOR_VOCODER),      //<
+	    l10n::getView(STRING_FOR_PITCH_SHIFT),  //<
+	    l10n::getView(STRING_FOR_ENSEMBLE),     //<
+	    l10n::getView(STRING_FOR_GLUE_EQ),      //<
+	    l10n::getView(STRING_FOR_GLITCH_STUT),  //<
 	};
 }
 
@@ -1345,6 +1350,16 @@ const char* modFXToString(ModFXType type) {
 		return l10n::get(STRING_FOR_ROTARY);
 	case ModFXType::SAT_FUZZ:
 		return l10n::get(STRING_FOR_SAT_FUZZ);
+	case ModFXType::VOCODER:
+		return l10n::get(STRING_FOR_VOCODER);
+	case ModFXType::PITCH_SHIFT:
+		return l10n::get(STRING_FOR_PITCH_SHIFT);
+	case ModFXType::ENSEMBLE:
+		return l10n::get(STRING_FOR_ENSEMBLE);
+	case ModFXType::GLUE_EQ:
+		return l10n::get(STRING_FOR_GLUE_EQ);
+	case ModFXType::GLITCH_STUT:
+		return l10n::get(STRING_FOR_GLITCH_STUT);
 	default:
 		return l10n::get(STRING_FOR_DISABLED);
 	}

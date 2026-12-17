@@ -446,7 +446,12 @@ enum class ModFXType : uint8_t {
 	TRANSIENT,
 	LOFI_CRUSH,
 	ROTARY,
-	SAT_FUZZ, // Look below if you want to add another one
+	SAT_FUZZ,
+	VOCODER,
+	PITCH_SHIFT,
+	ENSEMBLE,
+	GLUE_EQ,
+	GLITCH_STUT, // Look below if you want to add another one
 };
 
 enum class FXOrder : uint8_t {
@@ -454,7 +459,7 @@ enum class FXOrder : uint8_t {
 	DLY_PRE_MOD = 1,
 	SPLIT_DLY = 2,
 };
-constexpr int32_t kNumModFXTypes = util::to_underlying(ModFXType::SAT_FUZZ) + 1;
+constexpr int32_t kNumModFXTypes = util::to_underlying(ModFXType::GLITCH_STUT) + 1;
 
 enum class SynthMode : uint8_t {
 	SUBTRACTIVE,

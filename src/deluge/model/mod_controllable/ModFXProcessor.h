@@ -18,6 +18,7 @@
 
 #include "definitions_cxx.hpp"
 #include "dsp/saturation_fuzz.h"
+#include "dsp/royksopp_fx.h"
 #include "dsp/stereo_sample.h"
 #include "modulation/lfo.h"
 #include "util/containers.h"
@@ -64,6 +65,8 @@ class ModFXProcessor {
 	                   UnpatchedParamSet* unpatchedParams);
 	void processSatFuzz(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
 	                    UnpatchedParamSet* unpatchedParams);
+	void processRoyksoppFX(ModFXType type, std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
+	                       UnpatchedParamSet* unpatchedParams);
 
 	uint32_t nextRand() {
 		fxRng ^= fxRng << 13;
@@ -143,6 +146,11 @@ public:
 	float rotaryHornRearLpL{0.0f};
 	float rotaryHornRearLpR{0.0f};
 	deluge::dsp::satfuzz::SatFuzzState satFuzzState{};
+	deluge::dsp::royksopp::VocoderState vocoderState{};
+	deluge::dsp::royksopp::PitchShiftState pitchShiftState{};
+	deluge::dsp::royksopp::EnsembleState ensembleState{};
+	deluge::dsp::royksopp::GlueEQState glueEQState{};
+	deluge::dsp::royksopp::GlitchState glitchState{};
 	uint32_t fxRng{0x12345678u};
 	int32_t curModFXOffsetMod{0};
 	int32_t curModFXFeedbackMod{0};

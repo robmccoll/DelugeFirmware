@@ -1020,6 +1020,16 @@ char const* fxTypeToString(ModFXType fxType) {
 		return "rotary";
 	case ModFXType::SAT_FUZZ:
 		return "satFuzz";
+	case ModFXType::VOCODER:
+		return "vocoder";
+	case ModFXType::PITCH_SHIFT:
+		return "pitchShift";
+	case ModFXType::ENSEMBLE:
+		return "ensemble";
+	case ModFXType::GLUE_EQ:
+		return "glueEQ";
+	case ModFXType::GLITCH_STUT:
+		return "glitchStut";
 
 	default:
 		return "none";
@@ -1071,6 +1081,21 @@ ModFXType stringToFXType(char const* string) {
 	}
 	else if (!strcmp(string, "satFuzz")) {
 		return ModFXType::SAT_FUZZ;
+	}
+	else if (!strcmp(string, "vocoder")) {
+		return ModFXType::VOCODER;
+	}
+	else if (!strcmp(string, "pitchShift")) {
+		return ModFXType::PITCH_SHIFT;
+	}
+	else if (!strcmp(string, "ensemble")) {
+		return ModFXType::ENSEMBLE;
+	}
+	else if (!strcmp(string, "glueEQ")) {
+		return ModFXType::GLUE_EQ;
+	}
+	else if (!strcmp(string, "glitchStut")) {
+		return ModFXType::GLITCH_STUT;
 	}
 	else {
 		return ModFXType::NONE;

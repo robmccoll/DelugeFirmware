@@ -340,7 +340,7 @@ bool Sound::setModFXType(ModFXType newType) {
 
 	if (util::one_of(newType, {ModFXType::FLANGER, ModFXType::CHORUS, ModFXType::CHORUS_STEREO, ModFXType::WARBLE,
 	                           ModFXType::DIMENSION, ModFXType::TAPE, ModFXType::VINYL, ModFXType::WIDENER,
-	                           ModFXType::AUTOWAH, ModFXType::TRANSIENT, ModFXType::LOFI_CRUSH, ModFXType::ROTARY, ModFXType::SAT_FUZZ})) {
+	                           ModFXType::AUTOWAH, ModFXType::TRANSIENT, ModFXType::LOFI_CRUSH, ModFXType::ROTARY, ModFXType::SAT_FUZZ, ModFXType::VOCODER, ModFXType::PITCH_SHIFT, ModFXType::ENSEMBLE, ModFXType::GLUE_EQ, ModFXType::GLITCH_STUT})) {
 		modfx.setupBuffer();
 		disableGrain();
 	}
