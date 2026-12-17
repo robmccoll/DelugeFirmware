@@ -834,7 +834,7 @@ deluge::dsp::sends::InspectOverlayState gSendInspectOverlay{};
 static bool gSendBusFXInited{false};
 SendBusProcessCallback sendBusProcessor{nullptr};
 
-static void defaultSendBusProcessor(int32_t busIdx, int32_t* interleavedLR, int32_t numFrames) {
+void ensureSendBusFXInit() {
 	if (!gSendBusFXInited) {
 		gSendBusFX[0].params = {deluge::dsp::sends::BusFXKind::BLOOM, 0.35f, 0.80f, 0.50f, 0.55f};
 		gSendBusFX[1].params = {deluge::dsp::sends::BusFXKind::TREMOLO, 0.45f, 0.85f, 0.85f, 0.45f};
@@ -842,6 +842,10 @@ static void defaultSendBusProcessor(int32_t busIdx, int32_t* interleavedLR, int3
 		gSendBusFX[3].params = {deluge::dsp::sends::BusFXKind::WHAMMY, 0.12f, 1.00f, 1.00f, 0.40f};
 		gSendBusFXInited = true;
 	}
+}
+
+static void defaultSendBusProcessor(int32_t busIdx, int32_t* interleavedLR, int32_t numFrames) {
+	ensureSendBusFXInit();
 	if (busIdx >= 0 && busIdx < deluge::dsp::sends::kNumSendBuses) {
 		gSendBusFX[busIdx].process(interleavedLR, numFrames);
 	}

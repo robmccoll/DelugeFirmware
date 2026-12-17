@@ -256,6 +256,8 @@ void midiGateOutputTimerFired();
 /// Fixed 4-bus FX Send/Return matrix (FX1..FX4)
 extern deluge::dsp::sends::SendBusMatrix gSendBuses;
 extern deluge::dsp::sends::InspectOverlayState gSendInspectOverlay;
+extern deluge::dsp::sends::BusFXSlot gSendBusFX[deluge::dsp::sends::kNumSendBuses];
+void ensureSendBusFXInit();
 using SendBusProcessCallback = void (*)(int32_t busIdx, int32_t* interleavedLR, int32_t numFrames);
 void setSendBusProcessor(SendBusProcessCallback cb);
 } // namespace AudioEngine

@@ -128,6 +128,7 @@
 #include "gui/menu_item/mod_fx/rate_unpatched.h"
 #include "gui/menu_item/mod_fx/type.h"
 #include "gui/menu_item/mod_fx/slot_menus.h"
+#include "gui/menu_item/fx_sends/bus_fx_menus.h"
 #include "gui/menu_item/noise/mode.h"
 #include "gui/menu_item/modulator/destination.h"
 #include "gui/menu_item/modulator/transpose.h"
@@ -667,12 +668,55 @@ PLACE_SDRAM_BSS UnpatchedParam fxSend2Menu{STRING_FOR_FX_SEND_2, params::UNPATCH
 PLACE_SDRAM_BSS UnpatchedParam fxSend3Menu{STRING_FOR_FX_SEND_3, params::UNPATCHED_SEND_3, RenderingStyle::BAR};
 PLACE_SDRAM_BSS UnpatchedParam fxSend4Menu{STRING_FOR_FX_SEND_4, params::UNPATCHED_SEND_4, RenderingStyle::BAR};
 PLACE_SDRAM_BSS HorizontalMenu fxSendsMenu{
-    STRING_FOR_FX_SEND_1,
+    STRING_FOR_FX_SENDS,
     {
         &fxSend1Menu,
         &fxSend2Menu,
         &fxSend3Menu,
         &fxSend4Menu,
+    },
+};
+
+#define DEFINE_BUS_FX_MENU(N, IDX, TITLE_STR) \
+	PLACE_SDRAM_BSS fx_sends::BusFXType busFX##N##TypeMenu{STRING_FOR_TYPE, IDX}; \
+	PLACE_SDRAM_BSS fx_sends::BusFXParam busFX##N##RateMenu{STRING_FOR_RATE, IDX, fx_sends::BusParamKind::RATE}; \
+	PLACE_SDRAM_BSS fx_sends::BusFXParam busFX##N##DepthMenu{STRING_FOR_DEPTH, IDX, fx_sends::BusParamKind::DEPTH}; \
+	PLACE_SDRAM_BSS fx_sends::BusFXParam busFX##N##OffsetMenu{STRING_FOR_OFFSET, IDX, fx_sends::BusParamKind::OFFSET}; \
+	PLACE_SDRAM_BSS fx_sends::BusFXParam busFX##N##FeedbackMenu{STRING_FOR_FEEDBACK, IDX, fx_sends::BusParamKind::FEEDBACK}; \
+	PLACE_SDRAM_BSS fx_sends::BusReturnLevel busFX##N##LevelMenu{STRING_FOR_VOLUME_LEVEL, IDX}; \
+	PLACE_SDRAM_BSS fx_sends::BusReturnPan busFX##N##PanMenu{STRING_FOR_PAN, IDX}; \
+	PLACE_SDRAM_BSS fx_sends::BusMute busFX##N##MuteMenu{STRING_FOR_MUTED, IDX}; \
+	PLACE_SDRAM_BSS fx_sends::BusSolo busFX##N##SoloMenu{STRING_FOR_SOLOED, IDX}; \
+	PLACE_SDRAM_BSS fx_sends::BusInspect busFX##N##InspectMenu{STRING_FOR_INSPECT, IDX}; \
+	PLACE_SDRAM_BSS Submenu busFX##N##Menu{ \
+	    TITLE_STR, \
+	    { \
+	        &busFX##N##TypeMenu, \
+	        &busFX##N##RateMenu, \
+	        &busFX##N##DepthMenu, \
+	        &busFX##N##OffsetMenu, \
+	        &busFX##N##FeedbackMenu, \
+	        &busFX##N##LevelMenu, \
+	        &busFX##N##PanMenu, \
+	        &busFX##N##MuteMenu, \
+	        &busFX##N##SoloMenu, \
+	        &busFX##N##InspectMenu, \
+	    }, \
+	};
+
+DEFINE_BUS_FX_MENU(1, 0, STRING_FOR_BUS_FX_1)
+DEFINE_BUS_FX_MENU(2, 1, STRING_FOR_BUS_FX_2)
+DEFINE_BUS_FX_MENU(3, 2, STRING_FOR_BUS_FX_3)
+DEFINE_BUS_FX_MENU(4, 3, STRING_FOR_BUS_FX_4)
+#undef DEFINE_BUS_FX_MENU
+
+PLACE_SDRAM_BSS Submenu busFXBankMenu{
+    STRING_FOR_BUS_FX,
+    {
+        &busFX1Menu,
+        &busFX2Menu,
+        &busFX3Menu,
+        &busFX4Menu,
     },
 };
 
@@ -902,6 +946,7 @@ PLACE_SDRAM_BSS Submenu globalFXMenu{
     STRING_FOR_FX,
     {
         &fxSendsMenu,
+        &busFXBankMenu,
         &globalEQMenu,
         &globalDelayMenu,
         &globalReverbMenu,
@@ -1555,6 +1600,8 @@ PLACE_SDRAM_BSS UnpatchedParam noiseColorMenu{STRING_FOR_NOISE_COLOR, params::UN
 PLACE_SDRAM_BSS Submenu soundFXMenu{
     STRING_FOR_FX,
     {
+        &fxSendsMenu,
+        &busFXBankMenu,
         &eqMenu,
         &delayMenu,
         &reverbMenu,
