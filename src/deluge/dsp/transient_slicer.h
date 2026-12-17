@@ -111,7 +111,7 @@ inline int32_t detectTransientsFromReader(Reader&& readMono, int32_t numFrames, 
 					}
 				}
 				// Ensure first slice starts near 0 if very close to beginning
-				if (numSlices == 0 && bestFrame < static_cast<int32_t>(0.025f * sr)) {
+				if (numSlices == 0 && bestFrame <= static_cast<int32_t>(0.04f * sr)) {
 					bestFrame = 0;
 				}
 				outSlicePositions[numSlices++] = bestFrame;
