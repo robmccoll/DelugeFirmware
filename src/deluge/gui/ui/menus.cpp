@@ -484,14 +484,18 @@ PLACE_SDRAM_BSS mod_fx::Offset modFXOffsetMenu{STRING_FOR_OFFSET, STRING_FOR_MOD
                                                params::UNPATCHED_MOD_FX_OFFSET};
 
 PLACE_SDRAM_BSS mod_fx::SlotType modFX2TypeMenu{STRING_FOR_TYPE, 1};
-PLACE_SDRAM_BSS mod_fx::SlotParam modFX2DepthMenu{STRING_FOR_DEPTH, 1, false};
-PLACE_SDRAM_BSS mod_fx::SlotParam modFX2RateMenu{STRING_FOR_RATE, 1, true};
-PLACE_SDRAM_BSS Submenu modFX2Menu{STRING_FOR_MOD_FX_2, {&modFX2TypeMenu, &modFX2DepthMenu, &modFX2RateMenu}};
+PLACE_SDRAM_BSS mod_fx::SlotParam modFX2DepthMenu{STRING_FOR_DEPTH, 1, mod_fx::SlotParamKind::DEPTH};
+PLACE_SDRAM_BSS mod_fx::SlotParam modFX2RateMenu{STRING_FOR_RATE, 1, mod_fx::SlotParamKind::RATE};
+PLACE_SDRAM_BSS mod_fx::SlotParam modFX2FeedbackMenu{STRING_FOR_FEEDBACK, 1, mod_fx::SlotParamKind::FEEDBACK};
+PLACE_SDRAM_BSS mod_fx::SlotParam modFX2OffsetMenu{STRING_FOR_OFFSET, 1, mod_fx::SlotParamKind::OFFSET};
+PLACE_SDRAM_BSS Submenu modFX2Menu{STRING_FOR_MOD_FX_2, {&modFX2TypeMenu, &modFX2DepthMenu, &modFX2RateMenu, &modFX2FeedbackMenu, &modFX2OffsetMenu}};
 
 PLACE_SDRAM_BSS mod_fx::SlotType modFX3TypeMenu{STRING_FOR_TYPE, 2};
-PLACE_SDRAM_BSS mod_fx::SlotParam modFX3DepthMenu{STRING_FOR_DEPTH, 2, false};
-PLACE_SDRAM_BSS mod_fx::SlotParam modFX3RateMenu{STRING_FOR_RATE, 2, true};
-PLACE_SDRAM_BSS Submenu modFX3Menu{STRING_FOR_MOD_FX_3, {&modFX3TypeMenu, &modFX3DepthMenu, &modFX3RateMenu}};
+PLACE_SDRAM_BSS mod_fx::SlotParam modFX3DepthMenu{STRING_FOR_DEPTH, 2, mod_fx::SlotParamKind::DEPTH};
+PLACE_SDRAM_BSS mod_fx::SlotParam modFX3RateMenu{STRING_FOR_RATE, 2, mod_fx::SlotParamKind::RATE};
+PLACE_SDRAM_BSS mod_fx::SlotParam modFX3FeedbackMenu{STRING_FOR_FEEDBACK, 2, mod_fx::SlotParamKind::FEEDBACK};
+PLACE_SDRAM_BSS mod_fx::SlotParam modFX3OffsetMenu{STRING_FOR_OFFSET, 2, mod_fx::SlotParamKind::OFFSET};
+PLACE_SDRAM_BSS Submenu modFX3Menu{STRING_FOR_MOD_FX_3, {&modFX3TypeMenu, &modFX3DepthMenu, &modFX3RateMenu, &modFX3FeedbackMenu, &modFX3OffsetMenu}};
 
 PLACE_SDRAM_BSS mod_fx::FXOrderMenu fxOrderMenu{STRING_FOR_FX_ORDER};
 

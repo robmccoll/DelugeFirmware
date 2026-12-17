@@ -35,19 +35,32 @@ private:
 	uint8_t slotIndex_;
 };
 
+enum class SlotParamKind : uint8_t { DEPTH = 0, RATE = 1, OFFSET = 2, FEEDBACK = 3 };
+
 class SlotParam final : public Integer {
 public:
-	SlotParam(l10n::String newName, uint8_t slotIndex, bool isRate)
-	    : Integer(newName), slotIndex_(slotIndex), isRate_(isRate) {}
+	SlotParam(l10n::String newName, uint8_t slotIndex, SlotParamKind kind)
+	    : Integer(newName), slotIndex_(slotIndex), kind_(kind) {}
 
 	[[nodiscard]] int32_t getMinValue() const override { return 0; }
 	[[nodiscard]] int32_t getMaxValue() const override { return 50; }
 
 	void readCurrentValue() override {
 		auto* mca = soundEditor.currentModControllable;
-		int32_t raw = isRate_ ? (slotIndex_ == 1 ? mca->modFX2Rate_ : mca->modFX3Rate_)
-		                      : (slotIndex_ == 1 ? mca->modFX2Depth_ : mca->modFX3Depth_);
-		if (isRate_) {
+		int32_t raw = 0;
+		if (slotIndex_ == 1) {
+			raw = (kind_ == SlotParamKind::DEPTH)    ? mca->modFX2Depth_
+			      : (kind_ == SlotParamKind::RATE)   ? mca->modFX2Rate_
+			      : (kind_ == SlotParamKind::OFFSET) ? mca->modFX2Offset_
+			                                         : mca->modFX2Feedback_;
+		}
+		else {
+			raw = (kind_ == SlotParamKind::DEPTH)    ? mca->modFX3Depth_
+			      : (kind_ == SlotParamKind::RATE)   ? mca->modFX3Rate_
+			      : (kind_ == SlotParamKind::OFFSET) ? mca->modFX3Offset_
+			                                         : mca->modFX3Feedback_;
+		}
+		if (kind_ != SlotParamKind::DEPTH) {
 			int64_t norm = (static_cast<int64_t>(raw) + 2147483648LL) * 50LL;
 			this->setValue(static_cast<int32_t>(norm >> 32));
 		}
@@ -61,33 +74,29 @@ public:
 		auto* mca = soundEditor.currentModControllable;
 		int32_t v = this->getValue();
 		int32_t raw = 0;
-		if (isRate_) {
+		if (kind_ != SlotParamKind::DEPTH) {
 			raw = static_cast<int32_t>((static_cast<int64_t>(v) * 4294967295LL) / 50LL - 2147483648LL);
 		}
 		else {
 			raw = static_cast<int32_t>((static_cast<int64_t>(v) * 2147483647LL) / 50LL);
 		}
 		if (slotIndex_ == 1) {
-			if (isRate_) {
-				mca->modFX2Rate_ = raw;
-			}
-			else {
-				mca->modFX2Depth_ = raw;
-			}
+			if (kind_ == SlotParamKind::DEPTH) mca->modFX2Depth_ = raw;
+			else if (kind_ == SlotParamKind::RATE) mca->modFX2Rate_ = raw;
+			else if (kind_ == SlotParamKind::OFFSET) mca->modFX2Offset_ = raw;
+			else mca->modFX2Feedback_ = raw;
 		}
 		else {
-			if (isRate_) {
-				mca->modFX3Rate_ = raw;
-			}
-			else {
-				mca->modFX3Depth_ = raw;
-			}
+			if (kind_ == SlotParamKind::DEPTH) mca->modFX3Depth_ = raw;
+			else if (kind_ == SlotParamKind::RATE) mca->modFX3Rate_ = raw;
+			else if (kind_ == SlotParamKind::OFFSET) mca->modFX3Offset_ = raw;
+			else mca->modFX3Feedback_ = raw;
 		}
 	}
 
 private:
 	uint8_t slotIndex_;
-	bool isRate_;
+	SlotParamKind kind_;
 };
 
 class FXOrderMenu final : public Selection {

@@ -859,6 +859,14 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
 		modFX2Rate_ = reader.readTagOrAttributeValueInt();
 		reader.exitTag("modFX2Rate");
 	}
+	else if (!strcmp(tagName, "modFX2Offset")) {
+		modFX2Offset_ = reader.readTagOrAttributeValueInt();
+		reader.exitTag("modFX2Offset");
+	}
+	else if (!strcmp(tagName, "modFX2Feedback")) {
+		modFX2Feedback_ = reader.readTagOrAttributeValueInt();
+		reader.exitTag("modFX2Feedback");
+	}
 	else if (!strcmp(tagName, "modFX3Type")) {
 		setModFXSlotType(2, stringToFXType(reader.readTagOrAttributeValue()));
 		reader.exitTag("modFX3Type");
@@ -870,6 +878,14 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
 	else if (!strcmp(tagName, "modFX3Rate")) {
 		modFX3Rate_ = reader.readTagOrAttributeValueInt();
 		reader.exitTag("modFX3Rate");
+	}
+	else if (!strcmp(tagName, "modFX3Offset")) {
+		modFX3Offset_ = reader.readTagOrAttributeValueInt();
+		reader.exitTag("modFX3Offset");
+	}
+	else if (!strcmp(tagName, "modFX3Feedback")) {
+		modFX3Feedback_ = reader.readTagOrAttributeValueInt();
+		reader.exitTag("modFX3Feedback");
 	}
 	else if (!strcmp(tagName, "fxOrder")) {
 		int32_t v = reader.readTagOrAttributeValueInt();

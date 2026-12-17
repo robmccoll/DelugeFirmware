@@ -102,6 +102,10 @@ void ModControllableAudio::cloneFrom(ModControllableAudio* other) {
 	modFX2Rate_ = other->modFX2Rate_;
 	modFX3Depth_ = other->modFX3Depth_;
 	modFX3Rate_ = other->modFX3Rate_;
+	modFX2Offset_ = other->modFX2Offset_;
+	modFX2Feedback_ = other->modFX2Feedback_;
+	modFX3Offset_ = other->modFX3Offset_;
+	modFX3Feedback_ = other->modFX3Feedback_;
 	fxOrder_ = other->fxOrder_;
 	bassFreq = other->bassFreq; // Eventually, these shouldn't be variables like this
 	trebleFreq = other->trebleFreq;
@@ -269,11 +273,15 @@ void ModControllableAudio::processGrainFXSlot(uint8_t slot, std::span<StereoSamp
 	}
 
 	if (gp) {
+		int32_t offset = (slot == 0)   ? unpatchedParams->getValue(params::UNPATCHED_MOD_FX_OFFSET)
+		                 : (slot == 1) ? modFX2Offset_
+		                               : modFX3Offset_;
+		int32_t feedback = (slot == 0)   ? unpatchedParams->getValue(params::UNPATCHED_MOD_FX_FEEDBACK)
+		                   : (slot == 1) ? modFX2Feedback_
+		                                 : modFX3Feedback_;
 		int32_t reverbSendAmountAndPostFXVolume = multiply_32x32_rshift32(*postFXVolume, verbAmount) << 5;
-		gp->processGrainFX(buffer, modFXRate, modFXDepth,
-		                   unpatchedParams->getValue(params::UNPATCHED_MOD_FX_OFFSET),
-		                   unpatchedParams->getValue(params::UNPATCHED_MOD_FX_FEEDBACK), postFXVolume,
-		                   anySoundComingIn, currentSong->calculateBPM(), reverbSendAmountAndPostFXVolume);
+		gp->processGrainFX(buffer, modFXRate, modFXDepth, offset, feedback, postFXVolume, anySoundComingIn,
+		                   currentSong->calculateBPM(), reverbSendAmountAndPostFXVolume);
 	}
 }
 
@@ -489,11 +497,23 @@ void ModControllableAudio::writeAttributesToFile(Serializer& writer) {
 		writer.writeAttribute("modFX2Type", (char*)fxTypeToString(modFX2Type_));
 		writer.writeAttribute("modFX2Depth", modFX2Depth_);
 		writer.writeAttribute("modFX2Rate", modFX2Rate_);
+		if (modFX2Offset_ != 0) {
+			writer.writeAttribute("modFX2Offset", modFX2Offset_);
+		}
+		if (modFX2Feedback_ != 0) {
+			writer.writeAttribute("modFX2Feedback", modFX2Feedback_);
+		}
 	}
 	if (modFX3Type_ != ModFXType::NONE) {
 		writer.writeAttribute("modFX3Type", (char*)fxTypeToString(modFX3Type_));
 		writer.writeAttribute("modFX3Depth", modFX3Depth_);
 		writer.writeAttribute("modFX3Rate", modFX3Rate_);
+		if (modFX3Offset_ != 0) {
+			writer.writeAttribute("modFX3Offset", modFX3Offset_);
+		}
+		if (modFX3Feedback_ != 0) {
+			writer.writeAttribute("modFX3Feedback", modFX3Feedback_);
+		}
 	}
 	if (fxOrder_ != FXOrder::MOD_PRE_DLY) {
 		writer.writeAttribute("fxOrder", static_cast<int32_t>(fxOrder_));

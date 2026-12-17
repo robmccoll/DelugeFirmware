@@ -120,6 +120,10 @@ public:
 	int32_t modFX2Rate_{0};
 	int32_t modFX3Depth_{1 << 30};
 	int32_t modFX3Rate_{0};
+	int32_t modFX2Offset_{0};
+	int32_t modFX2Feedback_{0};
+	int32_t modFX3Offset_{0};
+	int32_t modFX3Feedback_{0};
 	FXOrder fxOrder_{FXOrder::MOD_PRE_DLY};
 	ModFXProcessor modfx{};
 	ModFXProcessor modfx2{};
