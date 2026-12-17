@@ -22,6 +22,7 @@
 
 #define SLICER_MODE_REGION 0
 #define SLICER_MODE_MANUAL 1
+#define SLICER_MODE_AUTO 2
 #define MAX_MANUAL_SLICES 64
 
 struct SliceItem {
@@ -51,6 +52,7 @@ public:
 	int32_t numManualSlice;
 	int32_t currentSlice;
 	int32_t slicerMode;
+	int32_t autoSensitivity{55}; // 5..95 (%)
 	SliceItem manualSlicePoints[MAX_MANUAL_SLICES];
 
 	void renderOLED(deluge::hid::display::oled_canvas::Canvas& canvas) override;
@@ -65,6 +67,7 @@ private:
 	void redraw();
 
 	void doSlice();
+	void runAutoSlice();
 };
 
 extern Slicer slicer;

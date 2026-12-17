@@ -16,6 +16,7 @@
  */
 
 #include "gui/ui/slicer.h"
+#include "dsp/transient_slicer.h"
 #include "definitions_cxx.hpp"
 #include "gui/colour/colour.h"
 #include "gui/ui/browser/sample_browser.h"
@@ -42,6 +43,7 @@
 #include "processing/engines/audio_engine.h"
 #include "processing/sound/sound.h"
 #include "processing/sound/sound_drum.h"
+#include "storage/cluster/cluster.h"
 #include "storage/flash_storage.h"
 #include "storage/multi_range/multisample_range.h"
 #include "util/functions.h"
@@ -63,6 +65,7 @@ void Slicer::focusRegained() {
 	numManualSlice = 1;
 	currentSlice = 0;
 	slicerMode = SLICER_MODE_REGION;
+	autoSensitivity = 55;
 	for (int32_t i = 0; i < MAX_MANUAL_SLICES; i++) {
 		manualSlicePoints[i].startPos = 0;
 		manualSlicePoints[i].transpose = 0;
@@ -91,10 +94,16 @@ void Slicer::renderOLED(deluge::hid::display::oled_canvas::Canvas& canvas) {
 
 	canvas.drawRectangle(windowMinX, windowMinY, windowMaxX, windowMaxY);
 	canvas.drawHorizontalLine(windowMinY + 15, 26, OLED_MAIN_WIDTH_PIXELS - 22);
-	canvas.drawString("Num. slices", 30, windowMinY + 6, kTextSpacingX, kTextSpacingY);
+	const char* title = (slicerMode == SLICER_MODE_AUTO) ? "Auto slices" : "Num. slices";
+	canvas.drawString(title, 30, windowMinY + 6, kTextSpacingX, kTextSpacingY);
 
-	char buffer[12];
-	intToString(slicerMode == SLICER_MODE_REGION ? numClips : numManualSlice, buffer);
+	char buffer[16];
+	if (slicerMode == SLICER_MODE_AUTO) {
+		snprintf(buffer, sizeof(buffer), "%d (%d%%)", static_cast<int>(numManualSlice), static_cast<int>(autoSensitivity));
+	}
+	else {
+		intToString(slicerMode == SLICER_MODE_REGION ? numClips : numManualSlice, buffer);
+	}
 	canvas.drawStringCentred(buffer, windowMinY + 18, kTextSpacingX, kTextSpacingY,
 	                         (OLED_MAIN_WIDTH_PIXELS >> 1) + horizontalShift);
 }
@@ -111,7 +120,7 @@ bool Slicer::renderMainPads(uint32_t whichRows, RGB image[][kDisplayWidth + kSid
 		waveformRenderer.renderFullScreen(waveformBasicNavigator.sample, waveformBasicNavigator.xScroll,
 		                                  waveformBasicNavigator.xZoom, image, &waveformBasicNavigator.renderData);
 	}
-	else if (slicerMode == SLICER_MODE_MANUAL) {
+	else if (slicerMode != SLICER_MODE_REGION) {
 
 		RGB myImage[kDisplayHeight][kDisplayWidth + kSideBarWidth];
 		waveformRenderer.renderFullScreen(waveformBasicNavigator.sample, waveformBasicNavigator.xScroll,
@@ -207,7 +216,7 @@ void Slicer::graphicsRoutine() {
 
 ActionResult Slicer::horizontalEncoderAction(int32_t offset) {
 
-	if (slicerMode == SLICER_MODE_MANUAL) {
+	if (slicerMode != SLICER_MODE_REGION) {
 		int32_t newPos = manualSlicePoints[currentSlice].startPos;
 		newPos += ((Buttons::isShiftButtonPressed() == true) ? 10 : 100) * offset;
 
@@ -242,7 +251,7 @@ ActionResult Slicer::horizontalEncoderAction(int32_t offset) {
 }
 
 ActionResult Slicer::verticalEncoderAction(int32_t offset, bool inCardRoutine) {
-	if (slicerMode == SLICER_MODE_MANUAL) {
+	if (slicerMode != SLICER_MODE_REGION) {
 
 		manualSlicePoints[currentSlice].transpose += offset;
 		if (manualSlicePoints[currentSlice].transpose > 24)
@@ -273,6 +282,11 @@ void Slicer::selectEncoderAction(int8_t offset) {
 		else if (numClips == 1) {
 			numClips = 256;
 		}
+	}
+	else if (slicerMode == SLICER_MODE_AUTO) {
+		autoSensitivity = std::clamp<int32_t>(autoSensitivity + offset * 5, 5, 95);
+		runAutoSlice();
+		uiNeedsRendering(this, 0xFFFFFFFF, 0xFFFFFFFF);
 	}
 	else { // SLICER_MODE_MANUAL
 		if (offset < 0) {
@@ -307,9 +321,11 @@ ActionResult Slicer::buttonAction(deluge::hid::Button b, bool on, bool inCardRou
 	// switch slicer mode
 	if (b == X_ENC && on) {
 		slicerMode++;
-		slicerMode %= 2;
-		if (slicerMode == SLICER_MODE_MANUAL)
+		slicerMode %= 3;
+		if (slicerMode != SLICER_MODE_REGION)
 			AudioEngine::stopAnyPreviewing();
+		if (slicerMode == SLICER_MODE_AUTO)
+			runAutoSlice();
 		if (display->haveOLED()) {
 			renderUIsForOled();
 		}
@@ -403,7 +419,7 @@ ActionResult Slicer::buttonAction(deluge::hid::Button b, bool on, bool inCardRou
 		if (inCardRoutine) {
 			return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE;
 		}
-		if (slicerMode == SLICER_MODE_MANUAL) {
+		if (slicerMode != SLICER_MODE_REGION) {
 			RGB myImage[kDisplayHeight][kDisplayWidth + kSideBarWidth];
 			waveformRenderer.renderFullScreen(waveformBasicNavigator.sample, waveformBasicNavigator.xScroll,
 			                                  waveformBasicNavigator.xZoom, PadLEDs::image,
@@ -478,7 +494,7 @@ void Slicer::preview(int64_t startPoint, int64_t endPoint, int32_t transpose, in
 
 ActionResult Slicer::padAction(int32_t x, int32_t y, int32_t on) {
 
-	if (on && x < kDisplayWidth && y < kDisplayHeight / 2 && slicerMode == SLICER_MODE_MANUAL) { // pad on
+	if (on && x < kDisplayWidth && y < kDisplayHeight / 2 && slicerMode != SLICER_MODE_REGION) { // pad on
 
 		int32_t slicePadIndex = (x % 4 + (x / 4) * 16) + ((y % 4) * 4); //
 
@@ -556,11 +572,11 @@ ActionResult Slicer::padAction(int32_t x, int32_t y, int32_t on) {
 		}
 		uiNeedsRendering(this, 0xFFFFFFFF, 0xFFFFFFFF);
 	}
-	else if (!on && x < kDisplayWidth && y < kDisplayHeight / 2 && slicerMode == SLICER_MODE_MANUAL) { // pad off
+	else if (!on && x < kDisplayWidth && y < kDisplayHeight / 2 && slicerMode != SLICER_MODE_REGION) { // pad off
 		preview(0, 0, 0, 0);                                                                           // off
 	}
 
-	if (slicerMode == SLICER_MODE_MANUAL) {
+	if (slicerMode != SLICER_MODE_REGION) {
 		return ActionResult::DEALT_WITH;
 	}
 
@@ -721,4 +737,109 @@ ramError2:
 	display->setNextTransitionDirection(-1);
 	sampleBrowser.exitAndNeverDeleteDrum();
 	uiNeedsRendering(&instrumentClipView);
+}
+
+void Slicer::runAutoSlice() {
+	Sample* sample = waveformBasicNavigator.sample;
+	if (!sample || sample->lengthInSamples == 0 || sample->numChannels == 0 || sample->byteDepth == 0) {
+		numManualSlice = 1;
+		manualSlicePoints[0].startPos = 0;
+		manualSlicePoints[0].transpose = 0;
+		currentSlice = 0;
+		return;
+	}
+
+	const uint32_t bytesPerFrame = static_cast<uint32_t>(sample->byteDepth) * static_cast<uint32_t>(sample->numChannels);
+	const int32_t numFrames =
+	    static_cast<int32_t>(std::min<uint64_t>(sample->lengthInSamples, static_cast<uint64_t>(INT32_MAX)));
+	const int32_t clusterSize = static_cast<int32_t>(Cluster::size);
+	const int32_t numClusters = sample->clusters.getNumElements();
+
+	// 1-cluster read cache to avoid repeated cluster lookups during streaming onset detection
+	int32_t cachedIdx = -1;
+	Cluster* cachedCluster = nullptr;
+
+	auto readByte = [&](uint32_t fileBytePos, uint8_t& outByte) -> bool {
+		const int32_t cIdx = static_cast<int32_t>(fileBytePos / static_cast<uint32_t>(clusterSize));
+		if (cIdx < 0 || cIdx >= numClusters) {
+			return false;
+		}
+		if (cIdx != cachedIdx) {
+			cachedIdx = cIdx;
+			SampleCluster* sc = sample->clusters.getElement(cIdx);
+			cachedCluster = (sc && sc->cluster && sc->cluster->loaded) ? sc->cluster : nullptr;
+		}
+		if (!cachedCluster) {
+			return false;
+		}
+		const uint32_t offset = fileBytePos % static_cast<uint32_t>(clusterSize);
+		outByte = static_cast<uint8_t>(cachedCluster->data[offset]);
+		return true;
+	};
+
+	auto readMono = [&](int32_t frame) -> float {
+		if (frame < 0 || frame >= numFrames) {
+			return 0.0f;
+		}
+		const uint32_t frameByte = sample->audioDataStartPosBytes + static_cast<uint32_t>(frame) * bytesPerFrame;
+		float sum = 0.0f;
+		for (int32_t c = 0; c < sample->numChannels; c++) {
+			const uint32_t pos = frameByte + static_cast<uint32_t>(c) * sample->byteDepth;
+			uint8_t b0 = 0, b1 = 0, b2 = 0, b3 = 0;
+			if (sample->byteDepth == 2) {
+				if (!readByte(pos, b0) || !readByte(pos + 1, b1)) {
+					return 0.0f;
+				}
+				const int16_t v = static_cast<int16_t>(b0 | (b1 << 8));
+				sum += static_cast<float>(v) * (1.0f / 32768.0f);
+			}
+			else if (sample->byteDepth == 3) {
+				if (!readByte(pos, b0) || !readByte(pos + 1, b1) || !readByte(pos + 2, b2)) {
+					return 0.0f;
+				}
+				int32_t v = static_cast<int32_t>(b0 | (b1 << 8) | (b2 << 16));
+				if (v & 0x800000) {
+					v |= ~0xFFFFFF;
+				}
+				sum += static_cast<float>(v) * (1.0f / 8388608.0f);
+			}
+			else if (sample->byteDepth == 4) {
+				if (!readByte(pos, b0) || !readByte(pos + 1, b1) || !readByte(pos + 2, b2) || !readByte(pos + 3, b3)) {
+					return 0.0f;
+				}
+				const int32_t v = static_cast<int32_t>(b0 | (b1 << 8) | (b2 << 16) | (b3 << 24));
+				sum += static_cast<float>(v) * (1.0f / 2147483648.0f);
+			}
+			else {
+				if (!readByte(pos, b0)) {
+					return 0.0f;
+				}
+				sum += (static_cast<float>(b0) - 128.0f) * (1.0f / 128.0f);
+			}
+		}
+		return sum / static_cast<float>(sample->numChannels);
+	};
+
+	int32_t slicePositions[MAX_MANUAL_SLICES];
+	deluge::dsp::slicer::Config cfg;
+	cfg.sensitivity = static_cast<float>(autoSensitivity) * 0.01f;
+	cfg.minGapMs = 80.0f;
+	cfg.maxSlices = MAX_MANUAL_SLICES;
+	cfg.sampleRate = static_cast<int32_t>(sample->sampleRate);
+
+	const int32_t count =
+	    deluge::dsp::slicer::detectTransientsFromReader(readMono, numFrames, cfg, slicePositions, MAX_MANUAL_SLICES);
+
+	numManualSlice = std::max<int32_t>(1, count);
+	for (int32_t i = 0; i < numManualSlice; i++) {
+		manualSlicePoints[i].startPos = (count > 0) ? slicePositions[i] : 0;
+		manualSlicePoints[i].transpose = 0;
+	}
+	for (int32_t i = numManualSlice; i < MAX_MANUAL_SLICES; i++) {
+		manualSlicePoints[i].startPos = 0;
+		manualSlicePoints[i].transpose = 0;
+	}
+	if (currentSlice >= numManualSlice) {
+		currentSlice = 0;
+	}
 }
