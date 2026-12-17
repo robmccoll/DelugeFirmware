@@ -38,7 +38,8 @@ public:
 		}
 		return util::one_of(source.oscType, {OscType::KARPLUS_STRONG, OscType::SUPERSAW, OscType::MORPH,
 		                                     OscType::FORMANT, OscType::ADDITIVE, OscType::PHASE_DISTORTION,
-		                                     OscType::WAVEFOLDER, OscType::MODAL, OscType::GRANULAR, OscType::RING_AM_FILTER});
+		                                     OscType::WAVEFOLDER, OscType::MODAL, OscType::GRANULAR, OscType::RING_AM_FILTER,
+		                                     OscType::PROC_WAVEFOLD, OscType::PROC_DESTROY, OscType::PROC_PHASER});
 	}
 
 	[[nodiscard]] RenderingStyle getRenderingStyle() const override { return SLIDER; }

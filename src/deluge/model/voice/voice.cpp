@@ -49,6 +49,7 @@
 
 #include "dsp/oscillators/basic_waves.h"
 #include "dsp/oscillators/oscillator.h"
+#include "dsp/oscillators/serial_processors.h"
 #include "util/misc.h"
 #include <cstring>
 #include <new>
@@ -2611,6 +2612,45 @@ dontUseCache: {}
 				srcState.serialBpL = bpL;
 				srcState.serialLpR = lpR;
 				srcState.serialBpR = bpR;
+			}
+		}
+		else if (sound.sources[s].oscType == OscType::PROC_WAVEFOLD
+		         || sound.sources[s].oscType == OscType::PROC_DESTROY
+		         || sound.sources[s].oscType == OscType::PROC_PHASER) {
+			if (s == 1) {
+				auto& srcState = unisonParts[u].sources[1];
+				deluge::dsp::serial::SerialState st{srcState.oscPos, srcState.serialLpL, srcState.serialBpL,
+				                                    srcState.serialLpR, srcState.serialBpR};
+				const float waveNorm = std::clamp(
+				    static_cast<float>(paramFinalValues[params::LOCAL_OSC_A_WAVE_INDEX + 1]) * (1.0f / 2147483648.0f)
+				            * 0.5f
+				        + 0.5f,
+				    0.0f, 1.0f);
+				const float pwNorm =
+				    static_cast<float>(paramFinalValues[params::LOCAL_OSC_A_PHASE_WIDTH + 1]) * (1.0f / 2147483648.0f);
+				const float charNorm =
+				    static_cast<float>(paramFinalValues[params::LOCAL_OSC_A_CHAR + 1]) * (1.0f / 2147483648.0f);
+				const float wet = std::clamp(static_cast<float>(sourceAmplitude) * (1.0f / 536870912.0f), 0.0f, 1.0f);
+				const float wetInc = static_cast<float>(amplitudeIncrement) * (1.0f / 536870912.0f);
+
+				if (sound.sources[s].oscType == OscType::PROC_WAVEFOLD) {
+					deluge::dsp::serial::processWavefold(oscBuffer, numSamples, stereoBuffer, st, waveNorm, pwNorm,
+					                                     charNorm, wet, wetInc);
+				}
+				else if (sound.sources[s].oscType == OscType::PROC_DESTROY) {
+					deluge::dsp::serial::processDestroy(oscBuffer, numSamples, stereoBuffer, st, phaseIncrement,
+					                                    waveNorm, pwNorm, charNorm, wet, wetInc);
+				}
+				else {
+					deluge::dsp::serial::processPhaser(oscBuffer, numSamples, stereoBuffer, st, phaseIncrement,
+					                                   waveNorm, pwNorm, charNorm, wet, wetInc);
+				}
+
+				srcState.oscPos = st.oscPos;
+				srcState.serialLpL = st.serialLpL;
+				srcState.serialBpL = st.serialBpL;
+				srcState.serialLpR = st.serialLpR;
+				srcState.serialBpR = st.serialBpR;
 			}
 		}
 		else if (sound.sources[s].oscType == OscType::DX7) {

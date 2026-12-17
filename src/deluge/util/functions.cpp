@@ -767,6 +767,12 @@ char const* oscTypeToString(OscType oscType) {
 		return "granular";
 	case OscType::RING_AM_FILTER:
 		return "ringAMFilter";
+	case OscType::PROC_WAVEFOLD:
+		return "procWavefold";
+	case OscType::PROC_DESTROY:
+		return "procDestroy";
+	case OscType::PROC_PHASER:
+		return "procPhaser";
 
 	case OscType::INPUT_L:
 		return "inLeft";
@@ -837,6 +843,15 @@ OscType stringToOscType(char const* string) {
 	}
 	else if (!strcmp(string, "ringAMFilter")) {
 		return OscType::RING_AM_FILTER;
+	}
+	else if (!strcmp(string, "procWavefold")) {
+		return OscType::PROC_WAVEFOLD;
+	}
+	else if (!strcmp(string, "procDestroy")) {
+		return OscType::PROC_DESTROY;
+	}
+	else if (!strcmp(string, "procPhaser")) {
+		return OscType::PROC_PHASER;
 	}
 	else if (!strcmp(string, "inLeft")) {
 		return OscType::INPUT_L;

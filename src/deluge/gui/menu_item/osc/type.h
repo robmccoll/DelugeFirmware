@@ -113,6 +113,9 @@ public:
 		}
 
 		options.emplace_back(l10n::getView(STRING_FOR_RING_AM_FILTER));
+		options.emplace_back(l10n::getView(STRING_FOR_PROC_WAVEFOLD));
+		options.emplace_back(l10n::getView(STRING_FOR_PROC_DESTROY));
+		options.emplace_back(l10n::getView(STRING_FOR_PROC_PHASER));
 
 		if (AudioEngine::micPluggedIn || AudioEngine::lineInPluggedIn) {
 			options.emplace_back(l10n::getView(STRING_FOR_INPUT_LEFT));
@@ -147,7 +150,9 @@ public:
 		if (osc_type == OscType::DX7 || osc_type == OscType::KARPLUS_STRONG || osc_type == OscType::SUPERSAW
 		    || osc_type == OscType::MORPH || osc_type == OscType::FORMANT || osc_type == OscType::ADDITIVE
 		    || osc_type == OscType::PHASE_DISTORTION || osc_type == OscType::WAVEFOLDER
-		    || osc_type == OscType::MODAL || osc_type == OscType::GRANULAR || osc_type == OscType::RING_AM_FILTER) {
+		    || osc_type == OscType::MODAL || osc_type == OscType::GRANULAR || osc_type == OscType::RING_AM_FILTER
+		    || osc_type == OscType::PROC_WAVEFOLD || osc_type == OscType::PROC_DESTROY
+		    || osc_type == OscType::PROC_PHASER) {
 			const auto option = getOptions(OptType::FULL)[getValue()].data();
 			return image.drawStringCentered(option, slot.start_x, slot.start_y + kHorizontalMenuSlotYOffset + 5,
 			                                kTextTitleSpacingX, kTextTitleSizeY, slot.width);
