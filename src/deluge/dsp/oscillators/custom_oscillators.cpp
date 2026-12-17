@@ -247,7 +247,7 @@ void renderMorphOsc(uint32_t* startPhase, int32_t amplitude, int32_t* bufferStar
                     int32_t amplitudeIncrement) {
 	float morph = paramSignedToUnit(waveIndex) * 3.0f; // 0..3: Sine -> Tri -> Saw -> Square
 	float sym = 0.10f + pulseWidthToUnit(pulseWidth) * 0.80f;
-	uint32_t pwThresh = static_cast<uint32_t>(sym * 4294967295.0f);
+	uint32_t pwThresh = static_cast<uint32_t>(sym * 4294967040.0f);
 	float invInc = (phaseIncrement != 0) ? (1.0f / static_cast<float>(phaseIncrement)) : 0.0f;
 
 	int32_t seg = std::min<int32_t>(2, static_cast<int32_t>(morph));
@@ -413,7 +413,7 @@ void renderPhaseDistortion(uint32_t* startPhase, int32_t amplitude, int32_t* buf
 
 	// Piecewise knee in [0.04, 0.5] for Saw/Square/Pulse
 	float knee = 0.5f - depth * 0.46f;
-	uint32_t kneeU32 = static_cast<uint32_t>(knee * 4294967295.0f);
+	uint32_t kneeU32 = static_cast<uint32_t>(knee * 4294967040.0f);
 	float resMult = 1.0f + depth * 7.0f;
 
 	uint32_t phase = *startPhase - phaseIncrement * static_cast<uint32_t>(numSamples);
@@ -437,7 +437,7 @@ void renderPhaseDistortion(uint32_t* startPhase, int32_t amplitude, int32_t* buf
 			float pSq = (pNorm < 0.5f) ? pSqHalf : (0.5f + pSqHalf);
 
 			float pWarp = pSaw * (1.0f - b) + pSq * b;
-			uint32_t warped = static_cast<uint32_t>(pWarp * 4294967295.0f);
+			uint32_t warped = static_cast<uint32_t>(std::clamp(pWarp, 0.0f, 1.0f) * 4294967040.0f);
 			// Cosine wave starting at -1..+1 (0x40000000 offset)
 			out = -lookupSineQ31(warped + 0x40000000u) >> 1;
 		}
@@ -450,17 +450,19 @@ void renderPhaseDistortion(uint32_t* startPhase, int32_t amplitude, int32_t* buf
 			float pSq = (pNorm < 0.5f) ? pSqHalf : (0.5f + pSqHalf);
 
 			float pPulse = (phase < kneeU32) ? (pNorm / knee) : 1.0f;
-			float pWarp = pSq * (1.0f - b) + pPulse * b;
-			uint32_t warped = static_cast<uint32_t>(pWarp * 4294967295.0f);
+			float pWarp = std::clamp(pSq * (1.0f - b) + pPulse * b, 0.0f, 1.0f);
+			uint32_t warped = static_cast<uint32_t>(pWarp * 4294967040.0f);
 			out = -lookupSineQ31(warped + 0x40000000u) >> 1;
 		}
 		else {
 			// Narrow Pulse <-> CZ Resonant Synced Windowed Carrier
 			float b = (mode - 0.666f) * 3.0f;
-			float pPulse = (phase < kneeU32) ? (pNorm / knee) : 1.0f;
-			int32_t pulseOut = -lookupSineQ31(static_cast<uint32_t>(pPulse * 4294967295.0f) + 0x40000000u) >> 1;
+			float pPulse = (phase < kneeU32) ? std::clamp(pNorm / knee, 0.0f, 1.0f) : 1.0f;
+			int32_t pulseOut = -lookupSineQ31(static_cast<uint32_t>(pPulse * 4294967040.0f) + 0x40000000u) >> 1;
 
-			uint32_t resPhase = static_cast<uint32_t>(pNorm * resMult * 4294967296.0f);
+			float resCycles = pNorm * resMult;
+			resCycles -= std::floor(resCycles);
+			uint32_t resPhase = static_cast<uint32_t>(std::clamp(resCycles, 0.0f, 1.0f) * 4294967040.0f);
 			int32_t carrier = lookupSineQ31(resPhase + 0x40000000u) >> 1;
 			// Window: (1 - pNorm) inverted ramp so carrier decays cleanly to zero at cycle wrap
 			int32_t winQ15 = static_cast<int32_t>((1.0f - pNorm) * 32767.0f);
