@@ -454,7 +454,10 @@ enum class ModFXType : uint8_t {
 	GLITCH_STUT,
 	DRIFT,
 	BLOOM,
-	CAB_SIM, // Look below if you want to add another one
+	CAB_SIM,
+	LPG,
+	SPECTRAL,
+	FREQ_SHIFT, // Look below if you want to add another one
 };
 
 enum class FXOrder : uint8_t {
@@ -462,7 +465,7 @@ enum class FXOrder : uint8_t {
 	DLY_PRE_MOD = 1,
 	SPLIT_DLY = 2,
 };
-constexpr int32_t kNumModFXTypes = util::to_underlying(ModFXType::CAB_SIM) + 1;
+constexpr int32_t kNumModFXTypes = util::to_underlying(ModFXType::FREQ_SHIFT) + 1;
 
 enum class SynthMode : uint8_t {
 	SUBTRACTIVE,

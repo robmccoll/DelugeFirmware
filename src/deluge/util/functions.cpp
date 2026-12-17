@@ -1036,6 +1036,12 @@ char const* fxTypeToString(ModFXType fxType) {
 		return "bloom";
 	case ModFXType::CAB_SIM:
 		return "cabSim";
+	case ModFXType::LPG:
+		return "lpg";
+	case ModFXType::SPECTRAL:
+		return "spectral";
+	case ModFXType::FREQ_SHIFT:
+		return "freqShift";
 
 	default:
 		return "none";
@@ -1111,6 +1117,15 @@ ModFXType stringToFXType(char const* string) {
 	}
 	else if (!strcmp(string, "cabSim")) {
 		return ModFXType::CAB_SIM;
+	}
+	else if (!strcmp(string, "lpg")) {
+		return ModFXType::LPG;
+	}
+	else if (!strcmp(string, "spectral")) {
+		return ModFXType::SPECTRAL;
+	}
+	else if (!strcmp(string, "freqShift")) {
+		return ModFXType::FREQ_SHIFT;
 	}
 	else {
 		return ModFXType::NONE;

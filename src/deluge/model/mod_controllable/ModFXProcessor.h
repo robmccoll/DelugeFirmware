@@ -20,6 +20,7 @@
 #include "dsp/saturation_fuzz.h"
 #include "dsp/royksopp_fx.h"
 #include "dsp/tycho_fx.h"
+#include "dsp/west_coast_fx.h"
 #include "dsp/stereo_sample.h"
 #include "modulation/lfo.h"
 #include "util/containers.h"
@@ -70,6 +71,8 @@ class ModFXProcessor {
 	                       UnpatchedParamSet* unpatchedParams);
 	void processTychoFX(ModFXType type, std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
 	                    UnpatchedParamSet* unpatchedParams);
+	void processWestCoastFX(ModFXType type, std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
+	                        UnpatchedParamSet* unpatchedParams);
 
 	uint32_t nextRand() {
 		fxRng ^= fxRng << 13;
@@ -157,6 +160,9 @@ public:
 	deluge::dsp::tycho::DriftState driftState{};
 	deluge::dsp::tycho::BloomState bloomState{};
 	deluge::dsp::tycho::CabSimState cabSimState{};
+	deluge::dsp::westcoast::LpgState lpgState{};
+	deluge::dsp::westcoast::SpectralState spectralState{};
+	deluge::dsp::westcoast::FreqShiftState freqShiftState{};
 	uint32_t fxRng{0x12345678u};
 	int32_t curModFXOffsetMod{0};
 	int32_t curModFXFeedbackMod{0};
