@@ -1151,6 +1151,11 @@ void SoundEditor::updatePadLightsFor(MenuItem* currentItem) {
 			// First, see if there's a shortcut for the actual MenuItem we're currently on
 			for (int32_t x = 0; x < kDisplayWidth; x++) {
 				for (int32_t y = 0; y < kDisplayHeight; y++) {
+					if (paramShortcutsForSoundsThirdLayer[x][y] == currentItem) {
+						setupShortcutBlink(x, y, 0, 0b00000110 /* cyan */);
+						goto stopThat;
+					}
+
 					if (paramShortcutsForSoundsSecondLayer[x][y] == currentItem) {
 						setupShortcutBlink(x, y, 0, 0b00000011 /* yellow */);
 						goto stopThat;
@@ -1619,17 +1624,33 @@ ActionResult SoundEditor::potentialShortcutPadAction(int32_t x, int32_t y, bool 
 					item = &drumNameEditMenu;
 				}
 
-				// Replace the current shortcut with a second layer shortcut if the pad was pressed twice
-				secondLayerShortcutsToggled =
-				    getCurrentMenuItem() != nullptr && x == currentParamShortcutX && y == currentParamShortcutY
-				            && getCurrentMenuItem()->getParamKind() != modulation::params::Kind::PATCH_CABLE
-				        ? !secondLayerShortcutsToggled
-				        : false;
+				// Cycle shortcut layers (0 -> 1 -> 2 -> 0) when pressing the same shortcut pad repeatedly
+				if (getCurrentMenuItem() != nullptr && x == currentParamShortcutX && y == currentParamShortcutY
+				    && getCurrentMenuItem()->getParamKind() != modulation::params::Kind::PATCH_CABLE) {
+					if (shortcutLayer == 0 && paramShortcutsForSoundsSecondLayer[x][y] != nullptr) {
+						shortcutLayer = 1;
+					}
+					else if (shortcutLayer == 1 && paramShortcutsForSoundsThirdLayer[x][y] != nullptr) {
+						shortcutLayer = 2;
+					}
+					else {
+						shortcutLayer = 0;
+					}
+				}
+				else {
+					shortcutLayer = 0;
+				}
 
-				if (secondLayerShortcutsToggled) {
+				if (shortcutLayer == 1) {
 					if (const auto secondLayerItem = paramShortcutsForSoundsSecondLayer[x][y];
 					    secondLayerItem != nullptr) {
 						item = secondLayerItem;
+					}
+				}
+				else if (shortcutLayer == 2) {
+					if (const auto thirdLayerItem = paramShortcutsForSoundsThirdLayer[x][y];
+					    thirdLayerItem != nullptr) {
+						item = thirdLayerItem;
 					}
 				}
 			}

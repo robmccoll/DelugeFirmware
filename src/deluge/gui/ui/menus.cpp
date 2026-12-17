@@ -2015,10 +2015,29 @@ PLACE_SDRAM_DATA MenuItem* paramShortcutsForSoundsSecondLayer[][kDisplayHeight] 
     {&env4ReleaseMenu,	&env4SustainMenu,	    &env4DecayMenu,	    &env4AttackMenu,	nullptr,	                nullptr,	nullptr,	nullptr              },
     {nullptr,	        nullptr,	            nullptr,	        nullptr,	        nullptr,	                nullptr,	nullptr,	nullptr              },
     {nullptr,	        nullptr,	            nullptr,	        nullptr,	        nullptr,					nullptr,	nullptr,	nullptr              },
-    {&lfo3RateMenu,	    &lfo3SyncMenu,	        &lfo3TypeMenu,	    nullptr,	        nullptr,	                nullptr,	nullptr,	nullptr              },
+    {&lfo3RateMenu,	    &lfo3SyncMenu,	        &lfo3TypeMenu,	    &modFX2TypeMenu,	&modFX2OffsetMenu,	    &modFX2FeedbackMenu,	&modFX2DepthMenu,	&modFX2RateMenu      },
     {&lfo4RateMenu,	    &lfo4SyncMenu,	        &lfo4TypeMenu,	    nullptr,	        nullptr,	                nullptr,	nullptr,	nullptr              },
     {nullptr,	        nullptr,	            nullptr,	        nullptr,	        nullptr,                    nullptr,	nullptr,	nullptr              },
     {nullptr,	        nullptr,	            nullptr,	        nullptr,	        nullptr,                    nullptr,	nullptr,	nullptr              },
+};
+
+PLACE_SDRAM_DATA MenuItem* paramShortcutsForSoundsThirdLayer[][kDisplayHeight] = {
+    {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
+    {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
+    {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
+    {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
+    {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
+    {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
+    {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
+    {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
+    {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
+    {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
+    {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
+    {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
+    {nullptr, nullptr, nullptr, &modFX3TypeMenu, &modFX3OffsetMenu, &modFX3FeedbackMenu, &modFX3DepthMenu, &modFX3RateMenu },
+    {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
+    {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
+    {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
 };
 
 PLACE_SDRAM_DATA MenuItem* paramShortcutsForAudioClips[kDisplayWidth][kDisplayHeight] = {
