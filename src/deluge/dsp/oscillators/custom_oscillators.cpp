@@ -278,12 +278,15 @@ void renderMorphOsc(uint32_t* startPhase, int32_t amplitude, int32_t* bufferStar
 			sB = (static_cast<int32_t>(phase - 0x80000000u) - polyBlepQ31(phase, phaseIncrement, invInc)) >> 1;
 		}
 		else {
-			// Saw -> Square/PWM
+			// Saw -> Square/PWM (DC-compensated and peak-normalized for extreme pulse widths)
+			float biasNorm = 2.0f * sym - 1.0f;
+			int32_t dcBias = static_cast<int32_t>(biasNorm * static_cast<float>(0x3FFFFFFF));
+			float invPeak = 1.0f / (1.0f + std::fabs(biasNorm));
 			sA = (static_cast<int32_t>(phase - 0x80000000u) - polyBlepQ31(phase, phaseIncrement, invInc)) >> 1;
 			int32_t sq = (phase < pwThresh) ? 0x3FFFFFFF : -0x3FFFFFFF;
 			sq += (polyBlepQ31(phase, phaseIncrement, invInc) >> 1);
 			sq -= (polyBlepQ31(phase - pwThresh, phaseIncrement, invInc) >> 1);
-			sB = sq;
+			sB = static_cast<int32_t>(static_cast<float>(sq - dcBias) * invPeak);
 		}
 
 		int32_t out = ((sA >> 15) * w0Q15) + ((sB >> 15) * w1Q15);
@@ -665,7 +668,7 @@ void renderGranularOsc(GranularState* state, int32_t amplitude, int32_t* bufferS
 
 	// waveIndex  -> Scan position across the 1024-sample cloud wavetable
 	// pulseWidth -> Grain size & scatter/detune (0 = tight pitched micro-grains, 1 = wide shimmering cloud)
-	float scanCenter = paramSignedToUnit(waveIndex) * static_cast<float>(GranularState::kSourceLen);
+	float scanCenter = paramSignedToUnit(waveIndex) * static_cast<float>((GranularState::kSourceLen * 3) / 4);
 	float spread = pulseWidthToUnit(pulseWidth);
 
 	// Pitch-track grain read speed relative to fundamental (4 cycles per 1024-sample source)
