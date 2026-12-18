@@ -170,8 +170,10 @@ void auditFilter(const char* name, FilterMode mode) {
 	for (int32_t cut : {10, 25, 42}) {
 		FilterT flt{};
 		auto buf = noise;
-		const int32_t freqQ31 = static_cast<int32_t>((static_cast<int64_t>(cut) * 900000000LL) / 50LL + 100000000LL);
-		const int32_t resQ31 = static_cast<int32_t>((25LL * 1073741824LL) / 50LL);
+		// curveFrequency() applies lshiftAndSaturate<5>, so real range is 0..67,108,863 (~20 Hz..20 kHz)
+		const int32_t freqQ31 = static_cast<int32_t>(std::lround(1500000.0 * std::pow(35.0, static_cast<double>(cut) / 50.0)));
+		// raw res is 0..536,870,896 (4*res < ONE_Q31)
+		const int32_t resQ31 = static_cast<int32_t>((20LL * 500000000LL) / 50LL);
 		for (int32_t pos = 0; pos < kN; pos += kBlockFrames) {
 			int32_t* p = buf.data() + pos * 2;
 			flt.setConfig(freqQ31, resQ31, mode, 0, 1 << 29);
@@ -213,7 +215,7 @@ constexpr std::array<ModFXEntry, 32> kModFXList{{
     {ModFXType::TRANSIENT, "TRANSIENT", true},
     {ModFXType::LOFI_CRUSH, "LOFI_CRUSH", true},
     {ModFXType::ROTARY, "ROTARY", true},
-    {ModFXType::SAT_FUZZ, "SAT_FUZZ", true},
+    {ModFXType::SAT_FUZZ, "SAT_FUZZ", false},
     {ModFXType::VOCODER, "VOCODER", false},
     {ModFXType::PITCH_SHIFT, "PITCH_SHIFT", false},
     {ModFXType::ENSEMBLE, "ENSEMBLE", false},
