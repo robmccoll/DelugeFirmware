@@ -1,0 +1,242 @@
+// Bare-metal RZ/A1 hardware, task-manager, USB, NE10, and FatFS::* stubs for the true -m32 desktop UI runner.
+// Keeps src/ untouched; all non-hardware firmware code (hid, gui, model, playback, processing, modulation,
+// storage, util, dsp, memory) is linked directly from its real compiled .o files.
+
+#include "OSLikeStuff/scheduler_api.h"
+#include "definitions_cxx.hpp"
+#include "extern.h"
+#include "fatfs/fatfs.hpp"
+#include "gui/ui/ui.h"
+#include "hid/display/display.h"
+#include "hid/display/seven_segment.h"
+#include "model/song/song.h"
+#include "processing/engines/audio_engine.h"
+#include "storage/storage_manager.h"
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+
+// Contiguous virtual SDRAM / heap / stack arena symbols expected by GeneralMemoryAllocator
+alignas(64) static uint8_t g_virtual_sdram[48 * 1024 * 1024];
+extern "C" {
+uint8_t __heap_start[1];
+uint8_t __sdram_bss_end[1];
+uint8_t __frunk_bss_end[1];
+uint8_t __frunk_slack_end[1];
+uint8_t program_stack_start[1];
+}
+
+// Globals normally defined in src/deluge/deluge.cpp (skipped because it includes hardware pic.h directly)
+Song* currentSong = nullptr;
+Song* preLoadedSong = nullptr;
+bool sdRoutineLock = false;
+bool allowSomeUserActionsEvenWhenInCardRoutine = false;
+extern "C" uint8_t currentlyAccessingCard = 0;
+uint32_t picFirmwareVersion = 37;
+uint16_t batteryMV = 4000;
+bool spiBusCurrentlySending = false;
+uint32_t oledFrameQueueReadPos = 0;
+uint32_t oledFrameQueueWritePos = 0;
+bool oledWaitingForMessage = false;
+bool usbInitializationPeriodComplete = true;
+uint8_t midiTxBuffer[1024]{};
+uint32_t triggerClockRisingEdgeTimes[16]{};
+uint32_t triggerClockRisingEdgesProcessed = 0;
+uint32_t triggerClockRisingEdgesReceived = 0;
+void* uartItems[8]{};
+void* g_p_usb_pipe[16]{};
+uint16_t g_usb_hmidi_tmp_ep_tbl[16]{};
+uint8_t g_usb_peri_connected = 0;
+uint8_t g_usb_usbmode = 0;
+uint8_t intc_func_active = 0;
+
+// C++ globals & top-level helpers from deluge.cpp
+void batteryLEDBlink() {}
+void inputRoutine() {}
+bool readButtonsAndPads() { return false; }
+void deleteOldSongBeforeLoadingNew() {}
+void setupBlankSong() {}
+void setUIForLoadedSong(Song*) {}
+bool isShortPress(uint32_t) { return true; }
+namespace Deluge {
+void factoryReset() {}
+} // namespace Deluge
+
+// Virtual host clock (advances deterministically in tests)
+static double g_host_system_time = 0.0;
+
+// C / scheduler / hardware / USB / NE10 / FatFS stubs
+extern "C" {
+void ENTER_CRITICAL_SECTION() {}
+void EXIT_CRITICAL_SECTION() {}
+int8_t addOnceTask(TaskHandle, uint8_t, double, const char*, ResourceID) { return 0; }
+void unblockTask(int8_t) {}
+void yield(RunCondition) {}
+bool yieldWithTimeout(RunCondition, double) { return true; }
+void runTask(int8_t) {}
+double getAverageRunTimeForTask(int8_t) { return 0.0; }
+void ignoreForStats() {}
+
+double getSystemTime() { return g_host_system_time; }
+uint32_t getSystemTicks() { return static_cast<uint32_t>(g_host_system_time * 1000.0); }
+void delayMS(uint32_t ms) { g_host_system_time += static_cast<double>(ms) * 0.001; }
+uint32_t msToSlowTimerCount(uint32_t ms) { return ms * 33; }
+
+void R_INTC_Enable(uint16_t) {}
+int32_t R_RSPI_SendBasic32(uint32_t, uint32_t) { return 0; }
+int32_t R_SFLASH_ByteProgram(uint32_t, uint8_t*, int32_t) { return 0; }
+int32_t R_SFLASH_ByteRead(uint32_t, uint8_t*, int32_t) { return 0; }
+int32_t R_SFLASH_EraseSector(uint32_t) { return 0; }
+
+void enableInputBuffer(uint8_t, uint8_t) {}
+void setPinAsInput(uint8_t, uint8_t) {}
+void setPinAsOutput(uint8_t, uint8_t) {}
+void setPinMux(uint8_t, uint8_t, uint8_t) {}
+uint8_t readInput(uint8_t, uint8_t) { return 1; }
+void setOutputState(uint8_t, uint8_t, bool) {}
+void setIRQInterruptBothEdges(uint8_t) {}
+void clearIRQInterrupt(uint8_t) {}
+void setupAndEnableInterrupt(void (*)(uint32_t), uint16_t, uint8_t) {}
+void invalidate_range_all_caches(uintptr_t, uintptr_t) {}
+
+void change_destination_of_send_pipe(int, int) {}
+void enqueueCVMessage(int32_t, uint32_t) {}
+void enqueueOLEDFrame() {}
+void oledRoutine() {}
+void routineForSD() {}
+
+void uartFlushIfNotSending(int32_t) {}
+bool uartGetChar(int32_t, char*) { return false; }
+bool uartGetCharWithTiming(int32_t, char*, uint32_t*) { return false; }
+int32_t uartGetTxBufferFullnessByItem(int32_t) { return 0; }
+int32_t uartGetTxBufferSpace(int32_t) { return 4096; }
+void* getRxBufferCurrentPlace(int32_t) { return nullptr; }
+void* getRxBufferEnd(int32_t) { return nullptr; }
+void* getRxBufferStart(int32_t) { return nullptr; }
+void* getTxBufferCurrentPlace(int32_t) { return nullptr; }
+void* getTxBufferEnd(int32_t) { return nullptr; }
+void* getTxBufferStart(int32_t) { return nullptr; }
+void uartPrint(char const*) {}
+void uartPrintln(char const*) {}
+void uartPrintNumber(int32_t) {}
+void uartPrintlnFloat(float) {}
+
+void usb_cstd_usb_task() {}
+void usb_hstd_get_usb_ip_adr() {}
+void usb_receive_start_rohan_midi() {}
+void usb_send_start_rohan() {}
+
+void* ne10_fft_alloc_r2c_int32(int32_t) { return nullptr; }
+void ne10_fft_c2r_1d_int32_neon(void*, void*, void*) {}
+void ne10_fft_r2c_1d_int32_neon(void*, void*, void*) {}
+void neon_fm_kernel() {}
+
+// FatFS internal low-level disk symbols referenced by storage_manager.cpp / audio_file_manager.cpp
+int disk_read_without_streaming_first(uint8_t, uint8_t*, uint32_t, uint32_t) { return 0; }
+int disk_status(uint8_t) { return 0; }
+int disk_write(uint8_t, const uint8_t*, uint32_t, uint32_t) { return 0; }
+DWORD clst2sect(FATFS*, DWORD) { return 0; }
+FRESULT create_name(DIR*, const TCHAR**) { return FR_OK; }
+FRESULT dir_find(DIR*) { return FR_NO_FILE; }
+DWORD get_fat_from_fs(FATFS*, DWORD) { return 0; }
+DWORD ld_clust(FATFS*, const BYTE*) { return 0; }
+DWORD ld_dword(const BYTE*) { return 0; }
+FRESULT f_rename(const TCHAR*, const TCHAR*) { return FR_OK; }
+FRESULT f_unlink(const TCHAR*) { return FR_OK; }
+FRESULT f_utime(const TCHAR*, const FILINFO*) { return FR_OK; }
+} // extern "C"
+
+// Minimal FatFS::* C++ wrapper implementations for host linking
+namespace FatFS {
+#if !defined(_LIBCPP_VERSION) && __cplusplus >= 202302L
+detail_desktop::ExpectedWithTransformError<bool, Error> Filesystem::mount(BYTE, char const*) {
+	return std::expected<bool, Error>{true};
+}
+#else
+std::expected<bool, Error> Filesystem::mount(BYTE, char const*) {
+	return true;
+}
+#endif
+std::expected<File, Error> File::open(std::string_view, FileAccessMode) {
+	return std::unexpected(Error::NO_FILE);
+}
+std::expected<void, Error> File::close() { return {}; }
+std::expected<std::span<std::byte>, Error> File::read(std::span<std::byte> buffer) {
+	return buffer.subspan(0, 0);
+}
+std::expected<size_t, Error> File::write(std::span<std::byte> buf) { return buf.size(); }
+std::expected<void, Error> File::lseek(FSIZE_t) { return {}; }
+std::expected<void, Error> File::truncate() { return {}; }
+std::expected<Directory, Error> Directory::open(std::string_view) { return std::unexpected(Error::NO_PATH); }
+std::expected<void, Error> Directory::close() { return {}; }
+std::expected<FileInfo, Error> Directory::read() { return std::unexpected(Error::NO_FILE); }
+std::expected<std::pair<FileInfo, FilePointer>, Error> Directory::read_and_get_filepointer() {
+	return std::unexpected(Error::NO_FILE);
+}
+std::expected<void, Error> mkdir(std::string_view) { return {}; }
+std::expected<FileInfo, Error> stat(std::string_view) { return std::unexpected(Error::NO_FILE); }
+} // namespace FatFS
+
+// Expose host clock setter for deterministic UI tests
+namespace deluge::desktop {
+void setHostSystemTimeMs(uint32_t ms) { g_host_system_time = static_cast<double>(ms) * 0.001; }
+void* virtualSdramBase() { return g_virtual_sdram; }
+size_t virtualSdramSize() { return sizeof(g_virtual_sdram); }
+} // namespace deluge::desktop
+
+extern "C" int putchar(int);
+extern "C" void putchar_(char c) {
+	putchar(static_cast<unsigned char>(c));
+}
+
+#include "memory/general_memory_allocator.h"
+
+extern char emptySpacesMemory[];
+extern char emptySpacesMemoryInternal[];
+extern char emptySpacesMemoryInternalSmall[];
+extern char emptySpacesMemoryGeneral[];
+extern char emptySpacesMemoryGeneralSmall[];
+
+// Host-backed constructor: runs the REAL MemoryRegion allocator & Stealable CacheManager
+// over g_virtual_sdram (48 MB) instead of hardcoded RZ/A1 physical SDRAM (0x0C000000..0x10000000).
+GeneralMemoryAllocator::GeneralMemoryAllocator() : lock(false) {
+	uintptr_t base = reinterpret_cast<uintptr_t>(g_virtual_sdram);
+	constexpr uintptr_t kStealableSize = 24u * 1024u * 1024u;
+	constexpr uintptr_t kExternalSize = 10u * 1024u * 1024u;
+	constexpr uintptr_t kExternalSmallSize = 2u * 1024u * 1024u;
+	constexpr uintptr_t kInternalSize = 10u * 1024u * 1024u;
+	constexpr uintptr_t kInternalSmallSize = 2u * 1024u * 1024u;
+
+	uintptr_t stealable_start = base;
+	uintptr_t stealable_end = stealable_start + kStealableSize;
+	uintptr_t external_start = stealable_end;
+	uintptr_t external_end = external_start + kExternalSize;
+	uintptr_t external_small_start = external_end;
+	uintptr_t external_small_end = external_small_start + kExternalSmallSize;
+	uintptr_t internal_start = external_small_end;
+	uintptr_t internal_end = internal_start + kInternalSize;
+	uintptr_t internal_small_start = internal_end;
+	uintptr_t internal_small_end = internal_small_start + kInternalSmallSize;
+
+	regions[MEMORY_REGION_STEALABLE].name = "stealable";
+	regions[MEMORY_REGION_INTERNAL].name = "internal";
+	regions[MEMORY_REGION_EXTERNAL].name = "external";
+	regions[MEMORY_REGION_EXTERNAL_SMALL].name = "small external";
+	regions[MEMORY_REGION_INTERNAL_SMALL].name = "small internal";
+
+	regions[MEMORY_REGION_STEALABLE].setup(emptySpacesMemory, sizeof(EmptySpaceRecord) * 512, stealable_start,
+	                                       stealable_end, &cacheManager);
+	regions[MEMORY_REGION_EXTERNAL].setup(emptySpacesMemoryGeneral, sizeof(EmptySpaceRecord) * 256, external_start,
+	                                      external_end, nullptr);
+	regions[MEMORY_REGION_EXTERNAL_SMALL].setup(emptySpacesMemoryGeneralSmall, sizeof(EmptySpaceRecord) * 256,
+	                                            external_small_start, external_small_end, nullptr);
+	regions[MEMORY_REGION_EXTERNAL_SMALL].minAlign_ = 16;
+	regions[MEMORY_REGION_EXTERNAL_SMALL].pivot_ = 64;
+	regions[MEMORY_REGION_INTERNAL].setup(emptySpacesMemoryInternal, sizeof(EmptySpaceRecord) * 1024, internal_start,
+	                                      internal_end, nullptr);
+	regions[MEMORY_REGION_INTERNAL_SMALL].setup(emptySpacesMemoryInternalSmall, sizeof(EmptySpaceRecord) * 256,
+	                                            internal_small_start, internal_small_end, nullptr);
+	regions[MEMORY_REGION_INTERNAL_SMALL].minAlign_ = 16;
+	regions[MEMORY_REGION_INTERNAL_SMALL].pivot_ = 64;
+}
