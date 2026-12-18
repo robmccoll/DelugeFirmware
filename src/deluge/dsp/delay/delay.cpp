@@ -381,10 +381,7 @@ void Delay::process(std::span<StereoSample> buffer, const State& delayWorkingSta
 
 	// Go through what we grabbed, sending it to the audio output buffer, and also preparing it to be fed back
 	// into the delay
-	const size_t n_zip = std::min(working_buffer.size(), buffer.size());
-	for (size_t i_zip = 0; i_zip < n_zip; ++i_zip) {
-		auto& input = working_buffer[i_zip];
-		auto& output = buffer[i_zip];
+	for (auto [input, output] : std::views::zip(working_buffer, buffer)) {
 		StereoSample current = input;
 
 		// Feedback calculation, and combination with input
