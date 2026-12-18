@@ -369,6 +369,7 @@ struct GlitchState {
 	int32_t freezeStart{0};
 	float playPos{0.0f};
 	float dropSpeed{1.0f};
+	float env{0.0f};
 	bool frozen{false};
 };
 
@@ -406,19 +407,38 @@ inline void processGlitch(int32_t* interleavedLR, int32_t numFrames, float* ring
 		return buf[i0] + (buf[i1] - buf[i0]) * frac;
 	};
 
+	constexpr float kFadeStep = 1.0f / 176.0f; // ~4 ms de-click crossfade at 44.1 kHz
 	for (int32_t i = 0; i < numFrames; i++) {
 		const float dryL = static_cast<float>(interleavedLR[i * 2]) * kInvQ31;
 		const float dryR = static_cast<float>(interleavedLR[i * 2 + 1]) * kInvQ31;
+
+		const float targetEnv = st.frozen ? 1.0f : 0.0f;
+		if (st.env < targetEnv) {
+			st.env = std::min(targetEnv, st.env + kFadeStep);
+		}
+		else if (st.env > targetEnv) {
+			st.env = std::max(targetEnv, st.env - kFadeStep);
+		}
 
 		if (!st.frozen) {
 			ringL[st.writePos] = dryL;
 			ringR[st.writePos] = dryR;
 			st.writePos = (st.writePos + 1) % ringSize;
 		}
-		else {
-			const float gL = readAt(ringL, st.playPos);
-			const float gR = readAt(ringR, st.playPos);
+		if (st.env > 0.0001f) {
 			const float fLen = static_cast<float>(sliceLen);
+			// Short 32-sample (~0.7 ms) edge taper eliminates hard slice-loop wrap clicks
+			const float kEdge = std::min(32.0f, fLen * 0.125f);
+			float loopWin = 1.0f;
+			if (st.playPos < kEdge) {
+				loopWin = st.playPos / kEdge;
+			}
+			else if (st.playPos > fLen - kEdge) {
+				loopWin = (fLen - st.playPos) / kEdge;
+			}
+			loopWin = std::clamp(loopWin, 0.0f, 1.0f);
+			const float gL = readAt(ringL, st.playPos) * loopWin;
+			const float gR = readAt(ringR, st.playPos) * loopWin;
 
 			if (mode == 0) {
 				st.playPos += 1.0f;
@@ -441,8 +461,9 @@ inline void processGlitch(int32_t* interleavedLR, int32_t numFrames, float* ring
 				}
 			}
 
-			interleavedLR[i * 2] = static_cast<int32_t>(clampF(dryL * (1.0f - wet) + gL * wet) * kQ31Scale);
-			interleavedLR[i * 2 + 1] = static_cast<int32_t>(clampF(dryR * (1.0f - wet) + gR * wet) * kQ31Scale);
+			const float mix = wet * st.env;
+			interleavedLR[i * 2] = static_cast<int32_t>(clampF(dryL * (1.0f - mix) + gL * mix) * kQ31Scale);
+			interleavedLR[i * 2 + 1] = static_cast<int32_t>(clampF(dryR * (1.0f - mix) + gR * mix) * kQ31Scale);
 		}
 	}
 }
