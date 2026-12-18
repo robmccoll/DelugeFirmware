@@ -181,8 +181,10 @@ std::vector<int32_t> runModFX(ModFXProcessor& fx, const ModFXEntry& e, const std
 	const int32_t feedback = uiSignedToRaw(fUi);
 	for (int32_t pos = 0; pos < frames; pos += kBlockFrames) {
 		const int32_t n = std::min(kBlockFrames, frames - pos);
+		// Let GLITCH_STUT fill its 512-sample ring buffer before latching
+		const int32_t effDepth = (e.type == ModFXType::GLITCH_STUT && pos < 512) ? 0 : depth;
 		std::span<StereoSample> span{reinterpret_cast<StereoSample*>(buf.data() + pos * 2), static_cast<size_t>(n)};
-		fx.processModFX(span, e.type, rate, depth, &postFXVol, nullptr, true, offset, feedback, true);
+		fx.processModFX(span, e.type, rate, effDepth, &postFXVol, nullptr, true, offset, feedback, true);
 	}
 	return buf;
 }
