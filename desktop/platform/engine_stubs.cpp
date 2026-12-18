@@ -8,9 +8,6 @@ namespace AudioEngine {
 int32_t cpuDireness = 0;
 } // namespace AudioEngine
 
-// Matches src/deluge/util/functions.cpp PRNG seed & math helpers used by Deluge filters.
-uint32_t jcong = 380116160u;
-
 int32_t instantTan(int32_t input) {
 	constexpr double kScale = 3.14159265358979323846 / 4294967296.0;
 	double x = std::clamp(static_cast<double>(input) * kScale, -1.5, 1.5);
