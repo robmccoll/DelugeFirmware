@@ -1289,6 +1289,32 @@ weAreInArrangementEditorOrInClipInstance:
 	GlobalEffectableForClip::writeParamTagsToFile(writer, &paramManager, true, valuesForOverride);
 	writer.writeClosingTag("songParams");
 
+	AudioEngine::ensureSendBusFXInit();
+	writer.writeArrayStart("sendBuses");
+	for (int32_t b = 0; b < deluge::dsp::sends::kNumSendBuses; b++) {
+		const auto& bus = AudioEngine::gSendBuses.buses[b];
+		writer.writeOpeningTagBeginning("sendBus");
+		writer.writeAttribute("index", b);
+		writer.writeAttribute("vol", static_cast<int32_t>(std::lround(std::clamp(bus.returnVolume, 0.0f, 1.0f) * 10000.0f)));
+		writer.writeAttribute("pan", static_cast<int32_t>(std::lround(std::clamp(bus.returnPan, -1.0f, 1.0f) * 10000.0f)));
+		writer.writeAttribute("muted", bus.muted ? 1 : 0);
+		writer.writeAttribute("soloed", bus.soloed ? 1 : 0);
+		writer.writeOpeningTagEnd();
+		for (int32_t sl = 0; sl < deluge::dsp::sends::kBusFXSlots; sl++) {
+			const auto& cfg = AudioEngine::gSendBusFXConfig[b][sl];
+			writer.writeOpeningTagBeginning("fxSlot");
+			writer.writeAttribute("index", sl);
+			writer.writeAttribute("type", static_cast<int32_t>(cfg.type));
+			writer.writeAttribute("rate", cfg.rate);
+			writer.writeAttribute("depth", cfg.depth);
+			writer.writeAttribute("offset", cfg.offset);
+			writer.writeAttribute("feedback", cfg.feedback);
+			writer.closeTag();
+		}
+		writer.writeClosingTag("sendBus");
+	}
+	writer.writeArrayEnding("sendBuses");
+
 	writer.writeArrayStart("instruments");
 	for (Output* thisOutput = firstOutput; thisOutput; thisOutput = thisOutput->next) {
 		thisOutput->writeToFile(nullptr, this);
@@ -2098,6 +2124,106 @@ loadOutput:
 					return error;
 				}
 				reader.exitTag();
+			}
+
+			else if (!strcmp(tagName, "sendBuses")) {
+				AudioEngine::ensureSendBusFXInit();
+				while (*(tagName = reader.readNextTagOrAttributeName())) {
+					if (!strcmp(tagName, "sendBus")) {
+						int32_t busIdx = -1;
+						int32_t volInt = 10000;
+						int32_t panInt = 0;
+						int32_t mutedInt = 0;
+						int32_t soloedInt = 0;
+						while (*(tagName = reader.readNextTagOrAttributeName())) {
+							if (!strcmp(tagName, "index")) {
+								busIdx = reader.readTagOrAttributeValueInt();
+								reader.exitTag("index");
+							}
+							else if (!strcmp(tagName, "vol")) {
+								volInt = reader.readTagOrAttributeValueInt();
+								reader.exitTag("vol");
+							}
+							else if (!strcmp(tagName, "pan")) {
+								panInt = reader.readTagOrAttributeValueInt();
+								reader.exitTag("pan");
+							}
+							else if (!strcmp(tagName, "muted")) {
+								mutedInt = reader.readTagOrAttributeValueInt();
+								reader.exitTag("muted");
+							}
+							else if (!strcmp(tagName, "soloed")) {
+								soloedInt = reader.readTagOrAttributeValueInt();
+								reader.exitTag("soloed");
+							}
+							else if (!strcmp(tagName, "fxSlot")) {
+								int32_t slIdx = -1;
+								int32_t typeInt = 0;
+								int32_t rateVal = 121739;
+								int32_t depthVal = 789200241;
+								int32_t offsetVal = 0;
+								int32_t feedbackVal = 0;
+								while (*(tagName = reader.readNextTagOrAttributeName())) {
+									if (!strcmp(tagName, "index")) {
+										slIdx = reader.readTagOrAttributeValueInt();
+										reader.exitTag("index");
+									}
+									else if (!strcmp(tagName, "type")) {
+										typeInt = reader.readTagOrAttributeValueInt();
+										reader.exitTag("type");
+									}
+									else if (!strcmp(tagName, "rate")) {
+										rateVal = reader.readTagOrAttributeValueInt();
+										reader.exitTag("rate");
+									}
+									else if (!strcmp(tagName, "depth")) {
+										depthVal = reader.readTagOrAttributeValueInt();
+										reader.exitTag("depth");
+									}
+									else if (!strcmp(tagName, "offset")) {
+										offsetVal = reader.readTagOrAttributeValueInt();
+										reader.exitTag("offset");
+									}
+									else if (!strcmp(tagName, "feedback")) {
+										feedbackVal = reader.readTagOrAttributeValueInt();
+										reader.exitTag("feedback");
+									}
+									else {
+										reader.exitTag(tagName);
+									}
+								}
+								if (busIdx >= 0 && busIdx < deluge::dsp::sends::kNumSendBuses && slIdx >= 0
+								    && slIdx < deluge::dsp::sends::kBusFXSlots && typeInt >= 0
+								    && typeInt < kNumModFXTypes) {
+									AudioEngine::setSendBusFXType(static_cast<uint8_t>(busIdx),
+									                             static_cast<uint8_t>(slIdx),
+									                             static_cast<ModFXType>(typeInt));
+									auto& cfg = AudioEngine::gSendBusFXConfig[busIdx][slIdx];
+									cfg.rate = rateVal;
+									cfg.depth = depthVal;
+									cfg.offset = offsetVal;
+									cfg.feedback = feedbackVal;
+								}
+								reader.exitTag("fxSlot");
+							}
+							else {
+								reader.exitTag(tagName);
+							}
+						}
+						if (busIdx >= 0 && busIdx < deluge::dsp::sends::kNumSendBuses) {
+							auto& bus = AudioEngine::gSendBuses.buses[busIdx];
+							bus.returnVolume = std::clamp(static_cast<float>(volInt) / 10000.0f, 0.0f, 1.0f);
+							bus.returnPan = std::clamp(static_cast<float>(panInt) / 10000.0f, -1.0f, 1.0f);
+							bus.muted = (mutedInt != 0);
+							bus.soloed = (soloedInt != 0);
+						}
+						reader.exitTag("sendBus");
+					}
+					else {
+						reader.exitTag(tagName);
+					}
+				}
+				reader.exitTag("sendBuses");
 			}
 
 			else {

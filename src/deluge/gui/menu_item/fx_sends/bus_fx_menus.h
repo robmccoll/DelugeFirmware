@@ -72,8 +72,9 @@ public:
 		}
 		else {
 			const int32_t raw = (kind_ == BusParamKind::OFFSET) ? cfg.offset : cfg.feedback;
-			int64_t norm = (static_cast<int64_t>(raw) + 2147483648LL) * 50LL;
-			this->setValue(std::clamp<int32_t>(static_cast<int32_t>(norm >> 32), 0, 50));
+			const double unit =
+			    std::clamp((static_cast<double>(raw) + 2147483648.0) / 4294967295.0, 0.0, 1.0);
+			this->setValue(std::clamp<int32_t>(static_cast<int32_t>(std::lround(unit * 50.0)), 0, 50));
 		}
 	}
 
