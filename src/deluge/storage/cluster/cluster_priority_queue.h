@@ -38,7 +38,7 @@ public:
 		this->push(std::pair(priorityRating, &cluster));
 		return Error::NONE;
 	}
-	[[nodiscard]] constexpr Cluster* front() const { return this->top().second; }
+	[[nodiscard]] Cluster* front() const { return this->top().second; }
 	[[nodiscard]] Cluster* getNext() {
 		Cluster* cluster = nullptr;
 		while (!this->empty()) {
