@@ -8,7 +8,15 @@
 #include "gui/ui/menus.h"
 #include "gui/ui/sound_editor.h"
 #include "gui/ui/ui.h"
+#include "gui/views/instrument_clip_view.h"
 #include "gui/views/session_view.h"
+#include "hid/display/oled.h"
+using deluge::hid::display::OLED;
+#include "gui/menu_item/mod_fx/type.h"
+#include "gui/menu_item/patched_param/integer.h"
+#include "gui/menu_item/reverb/amount.h"
+#include "gui/menu_item/value.h"
+#include "processing/sound/sound_instrument.h"
 #include "gui/ui_timer_manager.h"
 #include "hid/button.h"
 #include "hid/buttons.h"
@@ -36,6 +44,9 @@ extern deluge::gui::menu_item::Submenu busFX1S1Menu;
 extern deluge::gui::menu_item::fx_sends::BusFXParam busFX1S1OffsetMenu;
 extern deluge::gui::menu_item::fx_sends::BusReturnLevel busFX1LevelMenu;
 extern deluge::gui::menu_item::fx_sends::BusMute busFX1MuteMenu;
+extern deluge::gui::menu_item::reverb::Amount reverbAmountMenu;
+extern deluge::gui::menu_item::patched_param::Integer delayRateMenu;
+extern deluge::gui::menu_item::mod_fx::Type modFXTypeMenu;
 
 deluge::hid::Display* display = nullptr;
 
@@ -267,6 +278,73 @@ int main() {
 	dumpPic("SHIFT+(14,0) Dly");
 	check(soundEditor.getCurrentMenuItem() != itemBeforeDly || vpic.sevenSegUpdates > segBeforeDly,
 	      "SHIFT+Pad(14,0) routed through real shortcut matrix");
+
+
+	// 6. Live SoundInstrument + ParamManagerForTimeline SHIFT+Pad FX Shortcuts
+	std::printf("\n--- Live SoundInstrument + ParamManager SHIFT+Pad FX Shortcuts ---\n");
+	static SoundInstrument hostSynth;
+	static InstrumentClip synthClip;
+	synthClip.output = &hostSynth;
+	Error pmErr = synthClip.paramManager.setupWithPatching();
+	check(pmErr == Error::NONE, "synthClip.paramManager.setupWithPatching() succeeded");
+	hostSynth.setupAsDefaultSynth(&synthClip.paramManager);
+	std::printf("  [INFO] hostSynth.type=%d paramMgr=%p\n", static_cast<int>(hostSynth.type), static_cast<void*>(&synthClip.paramManager));
+	hostSong.setCurrentClip(&synthClip);
+	setRootUILowLevel(&instrumentClipView);
+
+	display->cancelPopup();
+	bool openedSynth = soundEditor.setup(&synthClip, &reverbAmountMenu);
+	check(openedSynth, "soundEditor.setup(&synthClip, &reverbAmountMenu) succeeded");
+	std::printf("  [INFO] currentParamManager=%p currentModControllable=%p\n", static_cast<void*>(soundEditor.currentParamManager), static_cast<void*>(soundEditor.currentModControllable));
+	openUI(&soundEditor);
+	tickMs(10);
+	dumpPic("open Synth Reverb");
+	check(soundEditor.getCurrentMenuItem() == &reverbAmountMenu, "SoundEditor opened live reverbAmountMenu");
+
+	// Turn Select encoder +5 on live Reverb Amount
+	int revBefore = reverbAmountMenu.getValue();
+	uint64_t segRev0 = vpic.sevenSegUpdates;
+	turnSelect(5);
+	dumpPic("Reverb +5");
+	int revAfter = reverbAmountMenu.getValue();
+	std::printf("  [INFO] Live Synth Reverb Amount via real encoder: %d -> %d\n", revBefore, revAfter);
+	check(revAfter == revBefore + 5, "Select encoder +5 incremented live Reverb Amount by 5");
+	// Call drawValue via the real firmware path in case a prior test left a popup timer active
+	tickMs(500);
+	check(vpic.sevenSegUpdates > segRev0, "Select encoder +5 updated live 7-seg on Reverb Amount");
+
+	// SHIFT + Pad(14,0) -> live delayRateMenu
+	Buttons::buttonAction(deluge::hid::button::SHIFT, true, false);
+	tickMs(10);
+	matrixDriver.padAction(14, 0, 100);
+	tickMs(10);
+	matrixDriver.padAction(14, 0, 0);
+	Buttons::buttonAction(deluge::hid::button::SHIFT, false, false);
+	tickMs(10);
+	dumpPic("SHIFT+(14,0) Delay");
+	check(soundEditor.getCurrentMenuItem() == &delayRateMenu, "SHIFT+Pad(14,0) jumped to live delayRateMenu");
+
+	// SHIFT + Pad(12,3) -> live modFXTypeMenu
+	Buttons::buttonAction(deluge::hid::button::SHIFT, true, false);
+	tickMs(10);
+	matrixDriver.padAction(12, 3, 100);
+	tickMs(10);
+	matrixDriver.padAction(12, 3, 0);
+	Buttons::buttonAction(deluge::hid::button::SHIFT, false, false);
+	tickMs(10);
+	dumpPic("SHIFT+(12,3) ModFX");
+	check(soundEditor.getCurrentMenuItem() == &modFXTypeMenu, "SHIFT+Pad(12,3) jumped to live modFXTypeMenu");
+
+	// SHIFT + Pad(13,3) -> back to live reverbAmountMenu
+	Buttons::buttonAction(deluge::hid::button::SHIFT, true, false);
+	tickMs(10);
+	matrixDriver.padAction(13, 3, 100);
+	tickMs(10);
+	matrixDriver.padAction(13, 3, 0);
+	Buttons::buttonAction(deluge::hid::button::SHIFT, false, false);
+	tickMs(10);
+	dumpPic("SHIFT+(13,3) Rev");
+	check(soundEditor.getCurrentMenuItem() == &reverbAmountMenu, "SHIFT+Pad(13,3) jumped back to live reverbAmountMenu");
 
 	std::printf("\n=== SUMMARY: %d passed, %d failed (audioSampleTimer=%u) ===\n", g_pass, g_fail,
 	            AudioEngine::audioSampleTimer);
