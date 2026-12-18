@@ -422,40 +422,43 @@ int main() {
 	check(bipRight[3] > bipRight[0], "Bipolar knob at 127 lights upper LED end brighter than lower end");
 
 
-	// 9. Gold Knob (Mod Encoder) Rotation via real ContinuousEncoder::apply_edges() -> interpretEncoders(false)
-	std::printf("\n--- Gold Knob Encoder Rotation (modEncoderAt -> interpretEncoders) ---\n");
-	// Move back to reverbAmountMenu so Gold Knob rotates live view param
-	Buttons::buttonAction(deluge::hid::button::SHIFT, true, false);
+	// 9. Gold Knob (Mod Encoder) Rotation from instrumentClipView (live LED arc sweep!)
+	std::printf("\n--- Gold Knob Rotation from instrumentClipView (Live LED Arcs) ---\n");
+	closeUI(&soundEditor);
 	tickMs(10);
-	matrixDriver.padAction(13, 3, 100);
-	tickMs(10);
-	matrixDriver.padAction(13, 3, 0);
-	Buttons::buttonAction(deluge::hid::button::SHIFT, false, false);
-	tickMs(10);
-
-	// Real encoder_input.cpp anti-bounce latch requires 2 same-direction ticks to dispatch the first turn
-	uint64_t gkRotBefore = vpic.goldKnobUpdates;
 	auto turnGoldKnob = [&](size_t which, int8_t edges, int repeats) {
 		for (int i = 0; i < repeats; ++i) {
 			deluge::hid::encoders::modEncoderAt(which).apply_edges(edges);
 			deluge::hid::encoders::interpretEncoders(false);
-			tickMs(15);
+			tickMs(25);
 		}
 	};
-	turnGoldKnob(0, 4, 6);
-	std::printf("  [INFO] After Gold0 CW x6: goldKnobUpdates delta=%llu 7seg=\"%s\" arc=[%u %u %u %u]\n",
+	// Start from known extreme so CW/CCW visibly sweeps the real gold knob LED ring
+	indicator_leds::setKnobIndicatorLevel(0, 0, false);
+	auto arc0Start = vpic.goldKnobs[0];
+	uint64_t gkRotBefore = vpic.goldKnobUpdates;
+	turnGoldKnob(0, 4, 12);
+	auto arc0After = vpic.goldKnobs[0];
+	std::printf("  [INFO] Gold0 CW x12: updates=%llu [%u %u %u %u] -> [%u %u %u %u] 7seg=\"%s\"\n",
 	            static_cast<unsigned long long>(vpic.goldKnobUpdates - gkRotBefore),
-	            vpic.sevenSegString().c_str(),
-	            vpic.goldKnobs[0][0], vpic.goldKnobs[0][1], vpic.goldKnobs[0][2], vpic.goldKnobs[0][3]);
-	uint64_t gkAfterCw = vpic.goldKnobUpdates;
-	check(gkAfterCw >= gkRotBefore, "Gold Knob 0 CW rotation processed cleanly through interpretEncoders(false)");
+	            arc0Start[0], arc0Start[1], arc0Start[2], arc0Start[3],
+	            arc0After[0], arc0After[1], arc0After[2], arc0After[3],
+	            vpic.sevenSegString().c_str());
+	check(vpic.goldKnobUpdates > gkRotBefore, "Gold Knob 0 CW updated live VirtualPIC goldKnobUpdates");
+	check(arc0After != arc0Start, "Gold Knob 0 LED arc changed live from instrumentClipView");
 
-	turnGoldKnob(1, -4, 6);
-	std::printf("  [INFO] After Gold1 CCW x6: goldKnobUpdates delta=%llu 7seg=\"%s\" arc=[%u %u %u %u]\n",
+	indicator_leds::setKnobIndicatorLevel(1, 127, false);
+	auto arc1Start = vpic.goldKnobs[1];
+	uint64_t gkAfterCw = vpic.goldKnobUpdates;
+	turnGoldKnob(1, -4, 12);
+	auto arc1After = vpic.goldKnobs[1];
+	std::printf("  [INFO] Gold1 CCW x12: updates=%llu [%u %u %u %u] -> [%u %u %u %u] 7seg=\"%s\"\n",
 	            static_cast<unsigned long long>(vpic.goldKnobUpdates - gkAfterCw),
-	            vpic.sevenSegString().c_str(),
-	            vpic.goldKnobs[1][0], vpic.goldKnobs[1][1], vpic.goldKnobs[1][2], vpic.goldKnobs[1][3]);
-	check(vpic.goldKnobUpdates >= gkAfterCw, "Gold Knob 1 CCW rotation processed cleanly through interpretEncoders(false)");
+	            arc1Start[0], arc1Start[1], arc1Start[2], arc1Start[3],
+	            arc1After[0], arc1After[1], arc1After[2], arc1After[3],
+	            vpic.sevenSegString().c_str());
+	check(vpic.goldKnobUpdates > gkAfterCw, "Gold Knob 1 CCW updated live VirtualPIC goldKnobUpdates");
+	check(arc1After != arc1Start, "Gold Knob 1 LED arc changed live from instrumentClipView");
 
 	std::printf("\n=== SUMMARY: %d passed, %d failed (audioSampleTimer=%u) ===\n", g_pass, g_fail,
 	            AudioEngine::audioSampleTimer);
