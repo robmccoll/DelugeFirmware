@@ -441,7 +441,7 @@ void ModFXProcessor::processTape(std::span<StereoSample> buffer, int32_t modFXRa
 	float drive = 1.0f + satParam * 4.5f;
 	float bias = 0.08f + satParam * 0.22f; // asymmetry for 2nd-harmonic tape warmth
 	float biasOffset = fastTanh(bias);
-	float invDriveNorm = 1.0f / std::max(0.5f, fastTanh(drive * 0.85f));
+	float invDriveNorm = 1.0f / (1.0f + satParam * 1.4f);
 
 	// Offset param -> tape tone / HF damping + bias-coupled roll-off from saturation drive
 	float toneParam = unpatchedToUnit(getEffOffset(unpatchedParams));
