@@ -234,7 +234,7 @@ struct EnsembleState {
 
 inline void processEnsemble(int32_t* interleavedLR, int32_t numFrames, float* ringL, float* ringR, int32_t ringSize,
                             EnsembleState& st, float offsetNorm, float depthNorm, float fbkNorm, float rateNorm) {
-	if (!interleavedLR || numFrames <= 0 || !ringL || !ringR || ringSize < 1024) return;
+	if (!interleavedLR || numFrames <= 0 || !ringL || !ringR || ringSize < 512) return;
 
 	const float width = clampF(offsetNorm, 0.0f, 1.0f);
 	const float depth = clampF(depthNorm, 0.0f, 1.0f);
@@ -374,7 +374,7 @@ struct GlitchState {
 
 inline void processGlitch(int32_t* interleavedLR, int32_t numFrames, float* ringL, float* ringR, int32_t ringSize,
                           GlitchState& st, float offsetNorm, float depthNorm, float fbkNorm, float rateNorm) {
-	if (!interleavedLR || numFrames <= 0 || !ringL || !ringR || ringSize < 1024) return;
+	if (!interleavedLR || numFrames <= 0 || !ringL || !ringR || ringSize < 512) return;
 
 	const float off = clampF(offsetNorm, 0.0f, 1.0f);
 	const bool active = depthNorm > 0.12f;

@@ -115,6 +115,8 @@ struct NamedModFX {
 	ModFXType type;
 	const char* name;
 	bool needsBuffer;
+	bool usesBus24Headroom{false};
+	int32_t numBlocks{kNumBlocks};
 };
 
 constexpr std::array<NamedModFX, 32> kModFXList{{
@@ -128,8 +130,8 @@ constexpr std::array<NamedModFX, 32> kModFXList{{
     {ModFXType::VINYL, "VINYL", false},
     {ModFXType::WIDENER, "WIDENER", false},
     {ModFXType::AUTOWAH, "AUTOWAH", false},
-    {ModFXType::TRANSIENT, "TRANSIENT", false},
-    {ModFXType::LOFI_CRUSH, "LOFI_CRUSH", false},
+    {ModFXType::TRANSIENT, "TRANSIENT", false, true, kNumBlocks},
+    {ModFXType::LOFI_CRUSH, "LOFI_CRUSH", false, true, kNumBlocks},
     {ModFXType::ROTARY, "ROTARY", false},
     {ModFXType::SAT_FUZZ, "SAT_FUZZ", false},
     {ModFXType::VOCODER, "VOCODER", false},
@@ -148,7 +150,7 @@ constexpr std::array<NamedModFX, 32> kModFXList{{
     {ModFXType::VOWEL_COMB, "VOWEL_COMB", false},
     {ModFXType::TAPE_STOP, "TAPE_STOP", false},
     {ModFXType::TREMOLO, "TREMOLO", false},
-    {ModFXType::FREEZE, "FREEZE", false},
+    {ModFXType::FREEZE, "FREEZE", false, false, 160},
     {ModFXType::WHAMMY, "WHAMMY", false},
 }};
 
@@ -363,22 +365,28 @@ void testModFX(int& fails, int& warns) {
 		double maxDc = 0.0;
 		double maxClip = 0.0;
 		double midVsMaxDiff = 0.0;
-		std::array<int32_t, kBlockFrames * kNumBlocks * 2> midBuf{};
-		std::array<int32_t, kBlockFrames * kNumBlocks * 2> maxBuf{};
+		const int32_t totalSamples = entry.numBlocks * kBlockFrames * 2;
+		const double normScale = entry.usesBus24Headroom ? (8388608.0 / 2147483648.0) : 1.0;
+		std::array<int32_t, 160 * kBlockFrames * 2> midBuf{};
+		std::array<int32_t, 160 * kBlockFrames * 2> maxBuf{};
 
 		for (const auto& c : kModFXCorners) {
 			fx.resetMemory();
 			if (entry.needsBuffer) {
 				fx.setupBuffer();
 			}
-			std::array<int32_t, kBlockFrames * kNumBlocks * 2> buf = dryRef;
+			std::array<int32_t, 160 * kBlockFrames * 2> buf{};
+			for (int32_t i = 0; i < totalSamples; ++i) {
+				const int32_t src = dryRef[i % static_cast<int32_t>(dryRef.size())];
+				buf[i] = static_cast<int32_t>(std::lround(static_cast<double>(src) * normScale));
+			}
 			int32_t postFXVolume = 1 << 30;
 			const int32_t rate = uiRateToRaw(c.rate);
 			const int32_t depth = uiDepthToRaw(c.depth);
 			const int32_t offset = uiSignedToRaw(c.offset);
 			const int32_t feedback = uiSignedToRaw(c.feedback);
 
-			for (int32_t blk = 0; blk < kNumBlocks; ++blk) {
+			for (int32_t blk = 0; blk < entry.numBlocks; ++blk) {
 				int32_t* ptr = buf.data() + blk * kBlockFrames * 2;
 				std::span<StereoSample> span{reinterpret_cast<StereoSample*>(ptr), static_cast<size_t>(kBlockFrames)};
 				fx.processModFX(span, entry.type, rate, depth, &postFXVolume, nullptr, true, offset, feedback, true);
@@ -387,33 +395,39 @@ void testModFX(int& fails, int& warns) {
 				fx.disableBuffer();
 			}
 
-			const BufferStats s = analyze(buf.data(), static_cast<int32_t>(buf.size()));
-			maxPeak = std::max(maxPeak, s.peak);
-			maxDc = std::max(maxDc, std::fabs(s.dc));
-			maxClip = std::max(maxClip, s.clipRatio);
+			const BufferStats rawStats = analyze(buf.data(), totalSamples);
+			const float peakNorm = static_cast<float>(rawStats.peak / normScale);
+			const double dcNorm = rawStats.dc / normScale;
+			maxPeak = std::max(maxPeak, peakNorm);
+			maxDc = std::max(maxDc, std::fabs(dcNorm));
+			maxClip = std::max(maxClip, rawStats.clipRatio);
 
 			if (std::strcmp(c.label, "mid") == 0) {
-				midBuf = buf;
-				if (s.peak < 0.005f) {
-					std::printf("  WARN [ModFX %s/%s] silent at mid (peak=%.4f)\n", entry.name, c.label, s.peak);
+				std::copy_n(buf.begin(), totalSamples, midBuf.begin());
+				if (peakNorm < 0.005f) {
+					std::printf("  WARN [ModFX %s/%s] silent at mid (peak=%.4f)\n", entry.name, c.label, peakNorm);
 					++modeWarns;
 				}
 			}
 			if (std::strcmp(c.label, "max") == 0) {
-				maxBuf = buf;
+				std::copy_n(buf.begin(), totalSamples, maxBuf.begin());
 			}
-			if (s.clipRatio > 0.15) {
+			if (rawStats.clipRatio > 0.15) {
 				std::printf("  WARN [ModFX %s/%s] clipping=%.1f%% (peak=%.3f)\n", entry.name, c.label,
-				            s.clipRatio * 100.0, s.peak);
+				            rawStats.clipRatio * 100.0, peakNorm);
 				++modeWarns;
 			}
-			if (std::fabs(s.dc) > 0.25) {
-				std::printf("  WARN [ModFX %s/%s] high DC=%.3f\n", entry.name, c.label, s.dc);
+			if (std::fabs(dcNorm) > 0.25) {
+				std::printf("  WARN [ModFX %s/%s] high DC=%.3f\n", entry.name, c.label, dcNorm);
 				++modeWarns;
 			}
 		}
 
-		midVsMaxDiff = rmsDiff(midBuf.data(), maxBuf.data(), static_cast<int32_t>(midBuf.size()));
+		midVsMaxDiff = rmsDiff(midBuf.data(), maxBuf.data(), totalSamples) / normScale;
+		if (midVsMaxDiff < 0.0005 && entry.type != ModFXType::FREEZE) {
+			std::printf("  WARN [ModFX %s] dead/bypassed: mid == max (rmsDiff=%.5f)\n", entry.name, midVsMaxDiff);
+			++modeWarns;
+		}
 		warns += modeWarns;
 		std::printf("  %-14s maxPeak=%.3f  maxDC=%.3f  maxClip=%4.1f%%  midVmax=%.4f  warns=%d\n", entry.name, maxPeak,
 		            maxDc, maxClip * 100.0, midVsMaxDiff, modeWarns);

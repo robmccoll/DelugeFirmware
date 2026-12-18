@@ -188,7 +188,7 @@ struct VowelCombState {
 // rateNorm:   Auto-wub sweep speed (0.0 = static manual vowel, 1.0 = fast dubstep wub)
 inline void processVowelComb(int32_t* interleavedLR, int32_t numFrames, float* ringL, float* ringR, int32_t ringSize,
                              VowelCombState& st, float offsetNorm, float depthNorm, float fbkNorm, float rateNorm) {
-	if (!interleavedLR || numFrames <= 0 || !ringL || !ringR || ringSize < 2048) return;
+	if (!interleavedLR || numFrames <= 0 || !ringL || !ringR || ringSize < 512) return;
 
 	const float baseMorph = clampF(offsetNorm, 0.0f, 1.0f);
 	const float wet = clampF(depthNorm, 0.0f, 1.0f);
