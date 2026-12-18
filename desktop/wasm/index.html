@@ -183,6 +183,11 @@
       background: #272216;
       border: 1px solid #443b28;
     }
+    .hw-btn.led-on {
+      background: radial-gradient(circle at 40% 35%, #ff8a65 0%, #ff3b30 55%, #b71c1c 100%) !important;
+      border-color: #ff6e5a !important;
+      box-shadow: 0 0 10px rgba(255, 59, 48, 0.85), inset 0 1px 2px rgba(255, 220, 200, 0.65) !important;
+    }
 
     /* Encoders */
     .knob-black, .knob-gold, .knob-silver {
@@ -468,14 +473,14 @@
         </div>
 
         <div class="mod-btn-row">
-          <div class="mod-cell"><span>LEVEL</span><button class="hw-btn sm" data-btn="145" title="MOD 0: LEVEL / PAN"></button><span>PAN</span></div>
-          <div class="mod-cell"><span>CUTOFF</span><button class="hw-btn sm" data-btn="154" title="MOD 1: CUTOFF/FM / RES/FM"></button><span>RES/FM</span></div>
-          <div class="mod-cell"><span>ATTACK</span><button class="hw-btn sm" data-btn="163" title="MOD 2: ATTACK / RELEASE"></button><span>RELEASE</span></div>
-          <div class="mod-cell"><span>DELAY</span><button class="hw-btn sm" data-btn="172" title="MOD 3: DELAY TIME / AMOUNT"></button><span>AMOUNT</span></div>
-          <div class="mod-cell"><span>SIDECH</span><button class="hw-btn sm" data-btn="146" title="MOD 4: SIDECHAIN / REVERB"></button><span>REVERB</span></div>
-          <div class="mod-cell"><span>MOD RT</span><button class="hw-btn sm" data-btn="155" title="MOD 5: MOD RATE / DEPTH"></button><span>DEPTH</span></div>
-          <div class="mod-cell"><span>STUTTR</span><button class="hw-btn sm" data-btn="164" title="MOD 6: STUTTER / CUSTOM 1"></button><span>CUST 1</span></div>
-          <div class="mod-cell"><span>CUST 2</span><button class="hw-btn sm" data-btn="173" title="MOD 7: CUSTOM 2 / CUSTOM 3"></button><span>CUST 3</span></div>
+          <div class="mod-cell"><span>LEVEL</span><button class="hw-btn sm" data-btn="145" data-led="1" title="MOD 0: LEVEL / PAN"></button><span>PAN</span></div>
+          <div class="mod-cell"><span>CUTOFF</span><button class="hw-btn sm" data-btn="154" data-led="10" title="MOD 1: CUTOFF/FM / RES/FM"></button><span>RES/FM</span></div>
+          <div class="mod-cell"><span>ATTACK</span><button class="hw-btn sm" data-btn="163" data-led="19" title="MOD 2: ATTACK / RELEASE"></button><span>RELEASE</span></div>
+          <div class="mod-cell"><span>DELAY</span><button class="hw-btn sm" data-btn="172" data-led="28" title="MOD 3: DELAY TIME / AMOUNT"></button><span>AMOUNT</span></div>
+          <div class="mod-cell"><span>SIDECH</span><button class="hw-btn sm" data-btn="146" data-led="2" title="MOD 4: SIDECHAIN / REVERB"></button><span>REVERB</span></div>
+          <div class="mod-cell"><span>MOD RT</span><button class="hw-btn sm" data-btn="155" data-led="11" title="MOD 5: MOD RATE / DEPTH"></button><span>DEPTH</span></div>
+          <div class="mod-cell"><span>STUTTR</span><button class="hw-btn sm" data-btn="164" data-led="20" title="MOD 6: STUTTER / CUSTOM 1"></button><span>CUST 1</span></div>
+          <div class="mod-cell"><span>CUST 2</span><button class="hw-btn sm" data-btn="173" data-led="29" title="MOD 7: CUSTOM 2 / CUSTOM 3"></button><span>CUST 3</span></div>
         </div>
       </div>
 
@@ -502,22 +507,22 @@
 
           <div class="mode-grid">
             <div class="mode-row">
-              <div class="lbl-btn"><button class="hw-btn sm" data-btn="147"></button>AFFECT<br>ENTIRE</div>
-              <div class="lbl-btn vert"><button class="hw-btn sm" data-btn="156"></button>SONG</div>
-              <div class="lbl-btn vert"><button class="hw-btn sm" data-btn="165"></button>CLIP</div>
+              <div class="lbl-btn"><button class="hw-btn sm" data-btn="147" data-led="3"></button>AFFECT<br>ENTIRE</div>
+              <div class="lbl-btn vert"><button class="hw-btn sm" data-btn="156" data-led="12"></button>SONG</div>
+              <div class="lbl-btn vert"><button class="hw-btn sm" data-btn="165" data-led="21"></button>CLIP</div>
             </div>
             <div class="mode-row">
-              <div class="lbl-btn vert"><button class="hw-btn sm" data-btn="149"></button>SYNTH</div>
-              <div class="lbl-btn vert"><button class="hw-btn sm" data-btn="158"></button>KIT</div>
-              <div class="lbl-btn vert"><button class="hw-btn sm" data-btn="167"></button>MIDI</div>
-              <div class="lbl-btn vert"><button class="hw-btn sm" data-btn="176"></button>CV</div>
+              <div class="lbl-btn vert"><button class="hw-btn sm" data-btn="149" data-led="5"></button>SYNTH</div>
+              <div class="lbl-btn vert"><button class="hw-btn sm" data-btn="158" data-led="14"></button>KIT</div>
+              <div class="lbl-btn vert"><button class="hw-btn sm" data-btn="167" data-led="23"></button>MIDI</div>
+              <div class="lbl-btn vert"><button class="hw-btn sm" data-btn="176" data-led="32"></button>CV</div>
             </div>
           </div>
 
           <div class="mode-row" style="justify-content: space-around; padding-top: 2px;">
-            <div class="lbl-btn"><button class="hw-btn sm" data-btn="174"></button>KEYBOARD</div>
-            <div class="lbl-btn"><button class="hw-btn sm" data-btn="150"></button>SCALE</div>
-            <div class="lbl-btn"><button class="hw-btn sm" data-btn="168"></button>CROSS-SCREEN</div>
+            <div class="lbl-btn"><button class="hw-btn sm" data-btn="174" data-led="30"></button>KEYBOARD</div>
+            <div class="lbl-btn"><button class="hw-btn sm" data-btn="150" data-led="6"></button>SCALE</div>
+            <div class="lbl-btn"><button class="hw-btn sm" data-btn="168" data-led="24"></button>CROSS-SCREEN</div>
           </div>
         </div>
       </div>
@@ -536,19 +541,19 @@
         </div>
 
         <div class="right-btn-grid">
-          <div class="lbl-btn"><button class="hw-btn" data-btn="160"></button><span>BACK<span class="sub">REDO</span></span></div>
-          <div class="lbl-btn"><button class="hw-btn" data-btn="178"></button><span>TAP<br>TEMPO</span></div>
-          <div class="lbl-btn"><button class="hw-btn" data-btn="179"></button><span>PLAY</span></div>
+          <div class="lbl-btn"><button class="hw-btn" data-btn="160" data-led="16"></button><span>BACK<span class="sub">REDO</span></span></div>
+          <div class="lbl-btn"><button class="hw-btn" data-btn="178" data-led="34"></button><span>TAP<br>TEMPO</span></div>
+          <div class="lbl-btn"><button class="hw-btn" data-btn="179" data-led="35"></button><span>PLAY</span></div>
 
-          <div class="lbl-btn"><button class="hw-btn" data-btn="159"></button><span>LOAD<span class="sub">NEW</span></span></div>
-          <div class="lbl-btn"><button class="hw-btn" data-btn="169"></button><span>SYNC-<br>SCALING</span></div>
-          <div class="lbl-btn"><button class="hw-btn" data-btn="170"></button><span>REC<span class="sub">RESAMP</span></span></div>
+          <div class="lbl-btn"><button class="hw-btn" data-btn="159" data-led="15"></button><span>LOAD<span class="sub">NEW</span></span></div>
+          <div class="lbl-btn"><button class="hw-btn" data-btn="169" data-led="25"></button><span>SYNC-<br>SCALING</span></div>
+          <div class="lbl-btn"><button class="hw-btn" data-btn="170" data-led="26"></button><span>REC<span class="sub">RESAMP</span></span></div>
 
-          <div class="lbl-btn"><button class="hw-btn" data-btn="177"></button><span>SAVE<span class="sub">DEL</span></span></div>
-          <div class="lbl-btn"><button class="hw-btn" data-btn="161"></button><span>TRIPLETS<br>VIEW</span></div>
-          <div class="lbl-btn"><button class="hw-btn" id="shiftBtn" data-btn="152" title="Hold Shift key or click to toggle Shift latch"></button><span>SHIFT</span></div>
+          <div class="lbl-btn"><button class="hw-btn" data-btn="177" data-led="33"></button><span>SAVE<span class="sub">DEL</span></span></div>
+          <div class="lbl-btn"><button class="hw-btn" data-btn="161" data-led="17"></button><span>TRIPLETS<br>VIEW</span></div>
+          <div class="lbl-btn"><button class="hw-btn" id="shiftBtn" data-btn="152" data-led="8" title="Hold Shift key or click to toggle Shift latch"></button><span>SHIFT</span></div>
 
-          <div class="lbl-btn"><button class="hw-btn" data-btn="151"></button><span>LEARN /<br>INPUT</span></div>
+          <div class="lbl-btn"><button class="hw-btn" data-btn="151" data-led="7"></button><span>LEARN /<br>INPUT</span></div>
           <div style="font-size:8px;color:#6b7485" id="menuDepth">depth: 0</div>
           <div style="font-size:8px;color:#6b7485" id="timerReadout">0 ms</div>
         </div>
@@ -678,6 +683,7 @@
       const selEnc = Module._deluge_select_encoder;
       const modEnc = Module._deluge_mod_encoder;
       const renderPads = Module._deluge_render_pads;
+      const getLedState = Module._deluge_get_led_state;
       const renderAudio = Module._deluge_render_audio;
       const getPadsPtr = Module._deluge_get_pads_rgb;
       const getSegBytesPtr = Module._deluge_get_seven_seg_bytes;
@@ -880,6 +886,11 @@
       const prevRgb = new Uint8Array(18 * 8 * 3);
       const prevSeg = new Uint8Array(4);
       const prevGold = new Uint8Array(8);
+      const ledBtns = Array.from(document.querySelectorAll("[data-led]")).map(el => ({
+        el,
+        idx: Number(el.dataset.led),
+        prev: -1
+      }));
       let firstFrame = true;
       let lastText = "";
       let lastDepth = -1;
@@ -941,6 +952,15 @@
                   el.style.boxShadow = "none";
                 }
               }
+            }
+          }
+
+          for (let i = 0; i < ledBtns.length; i++) {
+            const b = ledBtns[i];
+            const on = getLedState(b.idx) ? 1 : 0;
+            if (firstFrame || on !== b.prev) {
+              b.prev = on;
+              b.el.classList.toggle("led-on", on === 1);
             }
           }
 

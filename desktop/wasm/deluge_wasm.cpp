@@ -6,6 +6,7 @@
 #include "gui/ui/ui.h"
 #include "gui/ui_timer_manager.h"
 #include "gui/views/instrument_clip_view.h"
+#include "gui/views/view.h"
 #include "hid/button.h"
 #include "hid/buttons.h"
 #include "hid/display/display.h"
@@ -101,7 +102,11 @@ DELUGE_WASM_EXPORT void deluge_init(void) {
 	currentSong = &song;
 	song.paramManager.setupUnpatched();
 	GlobalEffectable::initParams(&song.paramManager);
+	song.setBPM(120, false);
+	song.xZoom[NAVIGATION_CLIP] = increaseMagnitude(kDefaultClipLength, song.insideWorldTickMagnitude - kDisplayWidthMagnitude);
 	clip.output = &synth;
+	clip.loopLength = kDefaultClipLength << song.insideWorldTickMagnitude;
+	clip.yScroll = clip.getYVisualFromYNote(60, &song);
 	clip.paramManager.setupWithPatching();
 	Sound::initParams(&clip.paramManager);
 	synth.setupAsDefaultSynth(&clip.paramManager);
@@ -120,11 +125,12 @@ DELUGE_WASM_EXPORT void deluge_init(void) {
 	synth.setupPatchingForAllParamManagers(msClip->song);
 
 	AudioEngine::ensureSendBusFXInit();
-	setRootUILowLevel(&instrumentClipView);
-
-	// Seed a clean initial UI frame
-	indicator_leds::setKnobIndicatorLevel(0, 64, false);
-	indicator_leds::setKnobIndicatorLevel(1, 64, false);
+	changeRootUI(&instrumentClipView);
+	view.setActiveModControllableTimelineCounter(&clip);
+	view.setLedStates();
+	view.setKnobIndicatorLevels();
+	uiNeedsRendering(&instrumentClipView);
+	doAnyPendingUIRendering();
 	seg.setText("DLGE");
 	PadLEDs::sendOutMainPadColours();
 
@@ -142,6 +148,7 @@ DELUGE_WASM_EXPORT void deluge_step(int32_t samples) {
 	uint32_t ms = static_cast<uint32_t>((g_total_samples * 1000ull) / 44100ull);
 	deluge::desktop::setHostSystemTimeMs(ms);
 	uiTimerManager.routine();
+	doAnyPendingUIRendering();
 }
 
 DELUGE_WASM_EXPORT void deluge_pad_action(int32_t x, int32_t y, int32_t velocity) {
@@ -152,6 +159,7 @@ DELUGE_WASM_EXPORT void deluge_pad_action(int32_t x, int32_t y, int32_t velocity
 		return;
 	}
 	matrixDriver.padAction(x, y, velocity);
+	doAnyPendingUIRendering();
 }
 
 DELUGE_WASM_EXPORT void deluge_button_action(int32_t button_id, int32_t on) {
@@ -159,6 +167,7 @@ DELUGE_WASM_EXPORT void deluge_button_action(int32_t button_id, int32_t on) {
 		return;
 	}
 	Buttons::buttonAction(static_cast<deluge::hid::Button>(button_id), on != 0, false);
+	doAnyPendingUIRendering();
 }
 
 DELUGE_WASM_EXPORT void deluge_select_encoder(int32_t delta) {
@@ -167,6 +176,7 @@ DELUGE_WASM_EXPORT void deluge_select_encoder(int32_t delta) {
 	}
 	deluge::hid::encoders::select.restore(delta);
 	deluge::hid::encoders::interpretEncoders(false);
+	doAnyPendingUIRendering();
 }
 
 DELUGE_WASM_EXPORT void deluge_mod_encoder(int32_t index, int32_t edges) {
@@ -175,6 +185,7 @@ DELUGE_WASM_EXPORT void deluge_mod_encoder(int32_t index, int32_t edges) {
 	}
 	deluge::hid::encoders::modEncoderAt(static_cast<size_t>(index)).apply_edges(static_cast<int8_t>(edges));
 	deluge::hid::encoders::interpretEncoders(false);
+	doAnyPendingUIRendering();
 }
 
 DELUGE_WASM_EXPORT int32_t deluge_mount_sd(const char* root_path) {
@@ -196,6 +207,7 @@ DELUGE_WASM_EXPORT void deluge_render_pads(void) {
 	if (!g_initialized) {
 		return;
 	}
+	doAnyPendingUIRendering();
 	PadLEDs::sendOutMainPadColours();
 }
 
@@ -241,6 +253,7 @@ DELUGE_WASM_EXPORT int32_t deluge_render_audio(float* out_interleaved_lr, int32_
 	g_last_peak_l = peakL;
 	g_last_peak_r = peakR;
 	uiTimerManager.routine();
+	doAnyPendingUIRendering();
 	return rendered;
 }
 
