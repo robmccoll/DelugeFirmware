@@ -83,11 +83,11 @@ uint32_t getSystemTicks() { return static_cast<uint32_t>(g_host_system_time * 10
 void delayMS(uint32_t ms) { g_host_system_time += static_cast<double>(ms) * 0.001; }
 uint32_t msToSlowTimerCount(uint32_t ms) { return ms * 33; }
 
-void R_INTC_Enable(uint16_t) {}
-int32_t R_RSPI_SendBasic32(uint32_t, uint32_t) { return 0; }
+int32_t R_INTC_Enable(uint16_t) { return 0; }
+void R_RSPI_SendBasic32(uint32_t, uint32_t) {}
 int32_t R_SFLASH_ByteProgram(uint32_t, uint8_t*, int32_t) { return 0; }
-int32_t R_SFLASH_ByteRead(uint32_t, uint8_t*, int32_t) { return 0; }
-int32_t R_SFLASH_EraseSector(uint32_t) { return 0; }
+int32_t R_SFLASH_ByteRead(uint32_t, uint8_t*, int32_t, int32_t, int32_t, int32_t, int32_t) { return 0; }
+int32_t R_SFLASH_EraseSector(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) { return 0; }
 
 void enableInputBuffer(uint8_t, uint8_t) {}
 void setPinAsInput(uint8_t, uint8_t) {}
@@ -100,9 +100,9 @@ void clearIRQInterrupt(uint8_t) {}
 void setupAndEnableInterrupt(void (*)(uint32_t), uint16_t, uint8_t) {}
 void invalidate_range_all_caches(uintptr_t, uintptr_t) {}
 
-void change_destination_of_send_pipe(int, int) {}
+void change_destination_of_send_pipe(int, int, int, int) {}
 void enqueueCVMessage(int32_t, uint32_t) {}
-void enqueueOLEDFrame() {}
+void enqueueOLEDFrame(int32_t) {}
 void oledRoutine() {}
 void routineForSD() {}
 
@@ -116,34 +116,34 @@ alignas(64) static int32_t g_virtual_ssi_rx[SSI_RX_BUFFER_NUM_SAMPLES * NUM_MONO
 static size_t g_virtual_tx_read_frame = 0;
 static size_t g_virtual_rx_write_frame = 0;
 
-void* getRxBufferCurrentPlace(int32_t) {
+void* getRxBufferCurrentPlace() {
 	return &g_virtual_ssi_rx[g_virtual_rx_write_frame * NUM_MONO_INPUT_CHANNELS];
 }
-void* getRxBufferEnd(int32_t) {
+void* getRxBufferEnd() {
 	return &g_virtual_ssi_rx[SSI_RX_BUFFER_NUM_SAMPLES * NUM_MONO_INPUT_CHANNELS];
 }
-void* getRxBufferStart(int32_t) { return &g_virtual_ssi_rx[0]; }
-void* getTxBufferCurrentPlace(int32_t) {
+void* getRxBufferStart() { return &g_virtual_ssi_rx[0]; }
+void* getTxBufferCurrentPlace() {
 	return &g_virtual_ssi_tx[g_virtual_tx_read_frame * NUM_MONO_OUTPUT_CHANNELS];
 }
-void* getTxBufferEnd(int32_t) {
+void* getTxBufferEnd() {
 	return &g_virtual_ssi_tx[SSI_TX_BUFFER_NUM_SAMPLES * NUM_MONO_OUTPUT_CHANNELS];
 }
-void* getTxBufferStart(int32_t) { return &g_virtual_ssi_tx[0]; }
+void* getTxBufferStart() { return &g_virtual_ssi_tx[0]; }
 void uartPrint(char const*) {}
 void uartPrintln(char const*) {}
 void uartPrintNumber(int32_t) {}
 void uartPrintlnFloat(float) {}
 
 void usb_cstd_usb_task() {}
-void usb_hstd_get_usb_ip_adr() {}
-void usb_receive_start_rohan_midi() {}
-void usb_send_start_rohan() {}
+uint32_t usb_hstd_get_usb_ip_adr(uint16_t) { return 0; }
+void usb_receive_start_rohan_midi(int32_t) {}
+void usb_send_start_rohan(int32_t, int32_t, int32_t, int32_t) {}
 
 void* ne10_fft_alloc_r2c_int32(int32_t) { return nullptr; }
 void ne10_fft_c2r_1d_int32_neon(void*, void*, void*) {}
-void ne10_fft_r2c_1d_int32_neon(void*, void*, void*) {}
-void neon_fm_kernel() {}
+void ne10_fft_r2c_1d_int32_neon(void*, void*, void*, int32_t) {}
+void neon_fm_kernel(int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,int32_t) {}
 
 // FatFS internal low-level disk symbols referenced by storage_manager.cpp / audio_file_manager.cpp
 int disk_read_without_streaming_first(uint8_t, uint8_t*, uint32_t, uint32_t) { return 0; }
@@ -178,8 +178,8 @@ std::expected<void, Error> File::close() { return {}; }
 std::expected<std::span<std::byte>, Error> File::read(std::span<std::byte> buffer) {
 	return buffer.subspan(0, 0);
 }
-std::expected<size_t, Error> File::write(std::span<std::byte> buf) { return buf.size(); }
-std::expected<void, Error> File::lseek(FSIZE_t) { return {}; }
+std::expected<unsigned int, Error> File::write(std::span<std::byte> buf) { return static_cast<unsigned int>(buf.size()); }
+std::expected<void, Error> File::lseek(size_t) { return {}; }
 std::expected<void, Error> File::truncate() { return {}; }
 std::expected<Directory, Error> Directory::open(std::string_view) { return std::unexpected(Error::NO_PATH); }
 std::expected<void, Error> Directory::close() { return {}; }
@@ -265,4 +265,4 @@ GeneralMemoryAllocator::GeneralMemoryAllocator() : lock(false) {
 void GeneralMemoryAllocator::checkStack(char const*) {}
 
 // Hardware timer MMIO for MIDI gate out ISR is a no-op on desktop/WASM.
-namespace AudioEngine { void scheduleMidiGateOutISR(uint32_t) {} }
+namespace AudioEngine { void scheduleMidiGateOutISR(size_t) {} }

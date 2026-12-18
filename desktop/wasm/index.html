@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Deluge Desktop (WASM)</title>
+  <style>
+    :root {
+      --bg: #111316;
+      --chassis: #1e2126;
+      --chassis-edge: #343942;
+      --label: #9aa3b2;
+      --led-off: #2c1414;
+      --led-on: #ff3b30;
+      --gold: #c9a24b;
+      --gold-dark: #6f5621;
+      --btn-bg: #2b3038;
+      --btn-active: #475060;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at 50% 20%, #1c2026 0%, #0d0f12 100%);
+      color: #e5e7eb;
+      font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      gap: 14px;
+    }
+    .status-bar {
+      display: flex;
+      gap: 16px;
+      align-items: center;
+      font-size: 13px;
+      color: var(--label);
+    }
+    .status-bar button {
+      background: #2563eb;
+      color: #fff;
+      border: 0;
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .status-bar button:disabled { opacity: 0.5; cursor: default; }
+    .chassis {
+      background: linear-gradient(180deg, #242830 0%, #181b20 100%);
+      border: 2px solid var(--chassis-edge);
+      border-radius: 16px;
+      padding: 22px;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.08);
+      display: grid;
+      grid-template-columns: 1fr 220px;
+      gap: 20px;
+      max-width: 1120px;
+      width: 100%;
+    }
+    .pad-area {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .brand-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      letter-spacing: 0.14em;
+      color: var(--label);
+      text-transform: uppercase;
+    }
+    .pad-grid {
+      display: grid;
+      grid-template-columns: repeat(16, 1fr) 10px repeat(2, 1fr);
+      grid-template-rows: repeat(8, 1fr);
+      gap: 6px;
+      background: #101215;
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid #2b3038;
+    }
+    .pad-gap { pointer-events: none; }
+    .pad {
+      aspect-ratio: 1 / 1;
+      border-radius: 5px;
+      background: #22262d;
+      border: 1px solid rgba(255,255,255,0.08);
+      box-shadow: inset 0 -2px 4px rgba(0,0,0,0.5);
+      cursor: pointer;
+      transition: transform 0.04s ease;
+    }
+    .pad:active { transform: scale(0.94); }
+    .right-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      background: #16191e;
+      border: 1px solid #2b3038;
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .seven-seg {
+      background: #0b0606;
+      border: 2px solid #2a1818;
+      border-radius: 8px;
+      padding: 10px 8px;
+      display: flex;
+      justify-content: space-around;
+      align-items: center;
+      box-shadow: inset 0 0 18px rgba(0,0,0,0.9);
+    }
+    .knobs-row {
+      display: flex;
+      justify-content: space-around;
+      gap: 10px;
+    }
+    .knob-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--label);
+    }
+    .knob-leds {
+      display: flex;
+      gap: 5px;
+    }
+    .knob-led {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #2a2417;
+      border: 1px solid #443a24;
+    }
+    .knob {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #f0d282 0%, var(--gold) 45%, var(--gold-dark) 100%);
+      border: 2px solid #3c2e12;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.6);
+      cursor: ns-resize;
+      position: relative;
+    }
+    .knob::after {
+      content: "";
+      position: absolute;
+      top: 6px;
+      left: 50%;
+      width: 3px;
+      height: 12px;
+      background: #1f1707;
+      transform: translateX(-50%);
+      border-radius: 2px;
+    }
+    .select-enc {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #525965 0%, #2a2f38 70%, #171a1f 100%);
+      border: 2px solid #474f5c;
+      cursor: ns-resize;
+    }
+    .btn-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 7px;
+    }
+    .hw-btn {
+      background: var(--btn-bg);
+      color: #d6dbe4;
+      border: 1px solid #3e4552;
+      border-radius: 6px;
+      padding: 8px 6px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+    }
+    .hw-btn:active, .hw-btn.held {
+      background: var(--accent);
+      color: #0b1220;
+      border-color: #7dd3fc;
+    }
+    .meters {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 10px;
+      color: var(--label);
+    }
+    .meter-track {
+      height: 6px;
+      background: #0d0f12;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    .meter-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #22c55e, #eab308, #ef4444);
+    }
+  </style>
+</head>
+<body>
+  <div class="status-bar">
+    <span id="status">Loading Deluge WASM…</span>
+    <button id="audioBtn" disabled>Start Audio</button>
+    <span id="telemetry">7seg: ---- | timer: 0</span>
+  </div>
+
+  <div class="chassis">
+    <div class="pad-area">
+      <div class="brand-row">
+        <span>SYNTHSTROM DELUGE — WASM</span>
+        <span id="menuDepth">depth: 0</span>
+      </div>
+      <div class="pad-grid" id="padGrid"></div>
+    </div>
+
+    <div class="right-panel">
+      <div class="seven-seg" id="sevenSeg"></div>
+
+      <div class="knobs-row">
+        <div class="knob-wrap">
+          <div class="knob-leds" id="knob0Leds"></div>
+          <div class="knob" id="knob0" title="Gold Knob 0 (drag or scroll)"></div>
+          <span>GOLD 0</span>
+        </div>
+        <div class="knob-wrap">
+          <div class="knob-leds" id="knob1Leds"></div>
+          <div class="knob" id="knob1" title="Gold Knob 1 (drag or scroll)"></div>
+          <span>GOLD 1</span>
+        </div>
+      </div>
+
+      <div class="knob-wrap">
+        <div class="select-enc" id="selectEnc" title="Select Encoder (drag, scroll, or click)"></div>
+        <span>SELECT (click = enter)</span>
+      </div>
+
+      <div class="btn-grid">
+        <button class="hw-btn" data-btn="152">SHIFT</button>
+        <button class="hw-btn" data-btn="160">BACK</button>
+        <button class="hw-btn" data-btn="179">PLAY</button>
+        <button class="hw-btn" data-btn="170">RECORD</button>
+        <button class="hw-btn" data-btn="149">SYNTH</button>
+        <button class="hw-btn" data-btn="158">KIT</button>
+        <button class="hw-btn" data-btn="167">MIDI</button>
+        <button class="hw-btn" data-btn="156">SONG</button>
+      </div>
+
+      <div class="meters">
+        <span>L</span><div class="meter-track"><div class="meter-fill" id="meterL"></div></div>
+        <span>R</span><div class="meter-track"><div class="meter-fill" id="meterR"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="deluge_wasm.js"></script>
+  <script>
+    // Segment bitmask order matching VirtualPICState (A=0x40,B=0x20,C=0x10,D=0x08,E=0x04,F=0x02,G=0x01,DP=0x80)
+    const SEG_POLYS = [
+      [0x40, "M6,4 L24,4 L21,8 L9,8 Z"],    // A
+      [0x20, "M25,5 L29,8 L27,23 L23,20 Z"], // B
+      [0x10, "M23,26 L27,29 L25,44 L21,41 Z"], // C
+      [0x08, "M5,45 L21,45 L18,41 L8,41 Z"], // D
+      [0x04, "M2,29 L6,26 L4,41 L0,44 Z"],  // E
+      [0x02, "M4,8 L8,5 L6,20 L2,23 Z"],    // F
+      [0x01, "M7,23 L21,23 L24,25 L20,27 L6,27 L3,25 Z"], // G
+    ];
+
+    const padEls = [];
+    const padGrid = document.getElementById("padGrid");
+    for (let y = 7; y >= 0; y--) {
+      for (let x = 0; x < 18; x++) {
+        if (x === 16) {
+          const gap = document.createElement("div");
+          gap.className = "pad-gap";
+          padGrid.appendChild(gap);
+        }
+        const el = document.createElement("div");
+        el.className = "pad";
+        el.dataset.x = x;
+        el.dataset.y = y;
+        padGrid.appendChild(el);
+        padEls[y * 18 + x] = el;
+      }
+    }
+
+    const segEls = [];
+    const sevenSegDiv = document.getElementById("sevenSeg");
+    for (let i = 0; i < 4; i++) {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 36 48");
+      svg.setAttribute("width", "40");
+      svg.setAttribute("height", "54");
+      const paths = [];
+      for (const [mask, d] of SEG_POLYS) {
+        const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        p.setAttribute("d", d);
+        p.setAttribute("fill", "#2c1414");
+        svg.appendChild(p);
+        paths.push([mask, p]);
+      }
+      const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      dot.setAttribute("cx", "32");
+      dot.setAttribute("cy", "43");
+      dot.setAttribute("r", "2.6");
+      dot.setAttribute("fill", "#2c1414");
+      svg.appendChild(dot);
+      sevenSegDiv.appendChild(svg);
+      segEls.push({ paths, dot });
+    }
+
+    const knobLedEls = [[], []];
+    for (let k = 0; k < 2; k++) {
+      const row = document.getElementById(`knob${k}Leds`);
+      for (let i = 0; i < 4; i++) {
+        const d = document.createElement("div");
+        d.className = "knob-led";
+        row.appendChild(d);
+        knobLedEls[k].push(d);
+      }
+    }
+
+    const statusEl = document.getElementById("status");
+    const audioBtn = document.getElementById("audioBtn");
+    const telemetryEl = document.getElementById("telemetry");
+    const menuDepthEl = document.getElementById("menuDepth");
+    const meterL = document.getElementById("meterL");
+    const meterR = document.getElementById("meterR");
+
+    DelugeWasm().then((Module) => {
+      const init = Module._deluge_init;
+      const step = Module._deluge_step;
+      const padAction = Module._deluge_pad_action;
+      const btnAction = Module._deluge_button_action;
+      const selEnc = Module._deluge_select_encoder;
+      const modEnc = Module._deluge_mod_encoder;
+      const renderPads = Module._deluge_render_pads;
+      const renderAudio = Module._deluge_render_audio;
+      const getPadsPtr = Module._deluge_get_pads_rgb;
+      const getSegBytesPtr = Module._deluge_get_seven_seg_bytes;
+      const getSegTextPtr = Module._deluge_get_seven_seg_text;
+      const getGoldPtr = Module._deluge_get_gold_knobs;
+      const getMenuDepth = Module._deluge_get_menu_depth;
+      const getTimer = Module._deluge_get_audio_sample_timer;
+      const getPeak = Module._deluge_get_audio_peak;
+
+      init();
+      statusEl.textContent = "Deluge WASM Ready";
+      audioBtn.disabled = false;
+
+      // Wire pad matrix
+      for (let i = 0; i < padEls.length; i++) {
+        const el = padEls[i];
+        const x = Number(el.dataset.x);
+        const y = Number(el.dataset.y);
+        el.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          el.setPointerCapture(e.pointerId);
+          padAction(x, y, 100);
+        });
+        el.addEventListener("pointerup", () => padAction(x, y, 0));
+      }
+
+      // Wire hardware buttons
+      document.querySelectorAll(".hw-btn").forEach((btn) => {
+        const id = Number(btn.dataset.btn);
+        btn.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          btn.classList.add("held");
+          btnAction(id, 1);
+        });
+        const release = () => {
+          btn.classList.remove("held");
+          btnAction(id, 0);
+        };
+        btn.addEventListener("pointerup", release);
+        btn.addEventListener("pointerleave", release);
+      });
+
+      // Helper for draggable/scrollable rotary controls
+      function bindEncoder(el, onDelta, onClick) {
+        let dragging = false, lastY = 0, moved = false;
+        el.addEventListener("wheel", (e) => {
+          e.preventDefault();
+          onDelta(e.deltaY < 0 ? 1 : -1);
+        }, { passive: false });
+        el.addEventListener("pointerdown", (e) => {
+          dragging = true;
+          lastY = e.clientY;
+          moved = false;
+          el.setPointerCapture(e.pointerId);
+        });
+        el.addEventListener("pointermove", (e) => {
+          if (!dragging) return;
+          const dy = lastY - e.clientY;
+          if (Math.abs(dy) >= 6) {
+            moved = true;
+            onDelta(dy > 0 ? 1 : -1);
+            lastY = e.clientY;
+          }
+        });
+        el.addEventListener("pointerup", () => {
+          if (dragging && !moved && onClick) onClick();
+          dragging = false;
+        });
+      }
+
+      bindEncoder(document.getElementById("knob0"), (d) => modEnc(0, d * 4));
+      bindEncoder(document.getElementById("knob1"), (d) => modEnc(1, d * 4));
+      bindEncoder(document.getElementById("selectEnc"), (d) => selEnc(d), () => {
+        btnAction(175, 1); // SELECT_ENC press
+        setTimeout(() => btnAction(175, 0), 40);
+      });
+
+      // WebAudio hook
+      let audioCtx = null;
+      let audioPtr = 0;
+      const peakPtr = Module._malloc(8);
+      audioBtn.addEventListener("click", () => {
+        if (audioCtx) return;
+        audioCtx = new AudioContext({ sampleRate: 44100 });
+        const bufSize = 512;
+        audioPtr = Module._malloc(bufSize * 2 * 4);
+        const proc = audioCtx.createScriptProcessor(bufSize, 0, 2);
+        proc.onaudioprocess = (ev) => {
+          renderAudio(audioPtr, bufSize);
+          const f32 = Module.HEAPF32.subarray(audioPtr >> 2, (audioPtr >> 2) + bufSize * 2);
+          const outL = ev.outputBuffer.getChannelData(0);
+          const outR = ev.outputBuffer.getChannelData(1);
+          for (let i = 0; i < bufSize; i++) {
+            outL[i] = f32[i * 2];
+            outR[i] = f32[i * 2 + 1];
+          }
+          getPeak(peakPtr, peakPtr + 4);
+          const pl = Module.HEAPF32[peakPtr >> 2];
+          const pr = Module.HEAPF32[(peakPtr >> 2) + 1];
+          meterL.style.width = `${Math.min(100, pl * 100).toFixed(1)}%`;
+          meterR.style.width = `${Math.min(100, pr * 100).toFixed(1)}%`;
+        };
+        proc.connect(audioCtx.destination);
+        audioBtn.textContent = "Audio Running";
+        audioBtn.disabled = true;
+      });
+
+      // 60fps UI refresh loop
+      function frame() {
+        if (!audioCtx) step(735); // ~16.6ms at 44.1 kHz
+        renderPads();
+
+        const rgbPtr = getPadsPtr();
+        const rgb = Module.HEAPU8.subarray(rgbPtr, rgbPtr + 18 * 8 * 3);
+        for (let y = 0; y < 8; y++) {
+          for (let x = 0; x < 18; x++) {
+            const idx = (y * 18 + x) * 3;
+            const r = rgb[idx], g = rgb[idx + 1], b = rgb[idx + 2];
+            const el = padEls[y * 18 + x];
+            if (r | g | b) {
+              el.style.background = `rgb(${r},${g},${b})`;
+              el.style.boxShadow = `0 0 10px rgba(${r},${g},${b},0.65), inset 0 -2px 4px rgba(0,0,0,0.25)`;
+            } else {
+              el.style.background = "#22262d";
+              el.style.boxShadow = "inset 0 -2px 4px rgba(0,0,0,0.5)";
+            }
+          }
+        }
+
+        const segPtr = getSegBytesPtr();
+        const seg = Module.HEAPU8.subarray(segPtr, segPtr + 4);
+        for (let i = 0; i < 4; i++) {
+          const byte = seg[i];
+          for (const [mask, p] of segEls[i].paths) {
+            p.setAttribute("fill", (byte & mask) ? "#ff3b30" : "#2c1414");
+          }
+          segEls[i].dot.setAttribute("fill", (byte & 0x80) ? "#ff3b30" : "#2c1414");
+        }
+
+        const gkPtr = getGoldPtr();
+        const gk = Module.HEAPU8.subarray(gkPtr, gkPtr + 8);
+        for (let k = 0; k < 2; k++) {
+          for (let i = 0; i < 4; i++) {
+            const v = gk[k * 4 + i];
+            const el = knobLedEls[k][i];
+            if (v > 0) {
+              const a = Math.max(0.2, v / 255);
+              el.style.background = `rgba(255, 200, 60, ${a.toFixed(2)})`;
+              el.style.boxShadow = `0 0 6px rgba(255, 190, 40, ${a.toFixed(2)})`;
+            } else {
+              el.style.background = "#2a2417";
+              el.style.boxShadow = "none";
+            }
+          }
+        }
+
+        const text = Module.UTF8ToString(getSegTextPtr());
+        telemetryEl.textContent = `7seg: "${text}" | timer: ${getTimer()}`;
+        menuDepthEl.textContent = `depth: ${getMenuDepth()}`;
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    });
+  </script>
+</body>
+</html>

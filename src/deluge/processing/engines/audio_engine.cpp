@@ -196,8 +196,8 @@ uint16_t lastRoutineTime;
 alignas(CACHE_LINE_SIZE) std::array<StereoSample, SSI_TX_BUFFER_NUM_SAMPLES> renderingMemory;
 alignas(CACHE_LINE_SIZE) std::array<int32_t, 2 * SSI_TX_BUFFER_NUM_SAMPLES> reverbMemory;
 
-StereoSample* renderingBufferOutputPos = renderingMemory.begin();
-StereoSample* renderingBufferOutputEnd = renderingMemory.begin();
+StereoSample* renderingBufferOutputPos = renderingMemory.data();
+StereoSample* renderingBufferOutputEnd = renderingMemory.data();
 
 int32_t masterVolumeAdjustmentL;
 int32_t masterVolumeAdjustmentR;
@@ -934,8 +934,8 @@ void renderAudio(size_t numSamples) {
 
 	setMonitoringMode();
 
-	renderingBufferOutputPos = renderingMemory.begin();
-	renderingBufferOutputEnd = renderingMemory.begin() + numSamples;
+	renderingBufferOutputPos = renderingMemory.data();
+	renderingBufferOutputEnd = renderingMemory.data() + numSamples;
 }
 
 void renderAudioForStemExport(size_t numSamples) {
@@ -977,8 +977,8 @@ void renderAudioForStemExport(size_t numSamples) {
 	doMonitoring = false;
 	monitoringAction = MonitoringAction::NONE;
 
-	renderingBufferOutputPos = renderingMemory.begin();
-	renderingBufferOutputEnd = renderingMemory.begin() + numSamples;
+	renderingBufferOutputPos = renderingMemory.data();
+	renderingBufferOutputEnd = renderingMemory.data() + numSamples;
 }
 
 void flushMIDIGateBuffers() {
@@ -1494,7 +1494,7 @@ bool doSomeOutputting() {
 
 				// We also enforce a firm limit on how much to feed, to keep things sane. Any remaining will get
 				// done next time.
-				numSamplesFeedingNow = std::min(numSamplesFeedingNow, 256u);
+				numSamplesFeedingNow = std::min<size_t>(numSamplesFeedingNow, 256u);
 
 				// this is extremely janky, but essentially because feedAudio only works on an interleaved stream of
 				// stereo samples, we can offset it one sample to get it to operate on the right channel
