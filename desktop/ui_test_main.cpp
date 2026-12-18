@@ -24,6 +24,7 @@ using deluge::hid::display::OLED;
 #include "hid/display/seven_segment.h"
 #include "hid/encoder_input.h"
 #include "hid/encoders.h"
+#include "hid/led/indicator_leds.h"
 #include "hid/led/pad_leds.h"
 #include "hid/matrix/matrix_driver.h"
 #include "model/clip/instrument_clip.h"
@@ -345,6 +346,78 @@ int main() {
 	tickMs(10);
 	dumpPic("SHIFT+(13,3) Rev");
 	check(soundEditor.getCurrentMenuItem() == &reverbAmountMenu, "SHIFT+Pad(13,3) jumped back to live reverbAmountMenu");
+
+
+	// 7. Live ModFX Mode Cycling via SHIFT+Pad(12,3) + Select Encoder
+	std::printf("\n--- Live ModFX Mode Cycling (SHIFT+Pad(12,3) + Select Encoder) ---\n");
+	Buttons::buttonAction(deluge::hid::button::SHIFT, true, false);
+	tickMs(10);
+	matrixDriver.padAction(12, 3, 100);
+	tickMs(10);
+	matrixDriver.padAction(12, 3, 0);
+	Buttons::buttonAction(deluge::hid::button::SHIFT, false, false);
+	tickMs(10);
+	check(soundEditor.getCurrentMenuItem() == &modFXTypeMenu, "SHIFT+Pad(12,3) opened modFXTypeMenu for cycling");
+
+	ModFXType startFx = hostSynth.modFXType_;
+	int fxChanges = 0;
+	for (int step = 0; step < 5; ++step) {
+		ModFXType prevFx = hostSynth.modFXType_;
+		std::string prevSeg = vpic.sevenSegString();
+		turnSelect(1);
+		tickMs(20);
+		std::string nowSeg = vpic.sevenSegString();
+		std::printf("  [INFO] ModFX click %d: type=%d->%d 7seg=\"%s\" -> \"%s\"\n",
+		            step + 1, static_cast<int>(prevFx), static_cast<int>(hostSynth.modFXType_),
+		            prevSeg.c_str(), nowSeg.c_str());
+		if (hostSynth.modFXType_ != prevFx) {
+			++fxChanges;
+		}
+	}
+	check(hostSynth.modFXType_ != startFx && fxChanges >= 4,
+	      "Select encoder cycled through live ModFXType modes on SoundInstrument");
+
+	// Cycle back to OFF using -5 clicks
+	for (int step = 0; step < 5; ++step) {
+		turnSelect(-1);
+	}
+	check(hostSynth.modFXType_ == startFx, "Select encoder -5 returned ModFXType to starting mode");
+
+	// 8. Gold Knob LED Arc Mirror (Unipolar & Bipolar -> PIC::setGoldKnobIndicator -> VirtualPIC)
+	std::printf("\n--- Gold Knob LED Arc Mirror (Unipolar & Bipolar) ---\n");
+	auto sumArc = [](const std::array<uint8_t, kNumGoldKnobIndicatorLEDs>& arc) {
+		int total = 0;
+		for (uint8_t v : arc) total += v;
+		return total;
+	};
+	uint64_t gkBefore = vpic.goldKnobUpdates;
+
+	indicator_leds::setKnobIndicatorLevel(0, 0, false);
+	auto uniLow = vpic.goldKnobs[0];
+	int sumLow = sumArc(uniLow);
+	indicator_leds::setKnobIndicatorLevel(0, 64, false);
+	auto uniMid = vpic.goldKnobs[0];
+	int sumMid = sumArc(uniMid);
+	indicator_leds::setKnobIndicatorLevel(0, 127, false);
+	auto uniHigh = vpic.goldKnobs[0];
+	int sumHigh = sumArc(uniHigh);
+	std::printf("  [INFO] Knob0 unipolar arcs: 0->[%u %u %u %u](sum=%d) 64->[%u %u %u %u](sum=%d) 127->[%u %u %u %u](sum=%d)\n",
+	            uniLow[0], uniLow[1], uniLow[2], uniLow[3], sumLow,
+	            uniMid[0], uniMid[1], uniMid[2], uniMid[3], sumMid,
+	            uniHigh[0], uniHigh[1], uniHigh[2], uniHigh[3], sumHigh);
+	check(vpic.goldKnobUpdates > gkBefore, "setKnobIndicatorLevel() pushed gold knob frames to VirtualPIC");
+	check(sumHigh > sumMid && sumMid > sumLow, "Unipolar knob arc brightness increases monotonically 0 < 64 < 127");
+
+	// Bipolar knob 1: center (64) lights center LEDs; extremes (0 and 127) shift energy to opposite ends
+	indicator_leds::setKnobIndicatorLevel(1, 0, true);
+	auto bipLeft = vpic.goldKnobs[1];
+	indicator_leds::setKnobIndicatorLevel(1, 127, true);
+	auto bipRight = vpic.goldKnobs[1];
+	std::printf("  [INFO] Knob1 bipolar arcs: 0->[%u %u %u %u] 127->[%u %u %u %u]\n",
+	            bipLeft[0], bipLeft[1], bipLeft[2], bipLeft[3],
+	            bipRight[0], bipRight[1], bipRight[2], bipRight[3]);
+	check(bipLeft[0] > bipLeft[3], "Bipolar knob at 0 lights lower LED end brighter than upper end");
+	check(bipRight[3] > bipRight[0], "Bipolar knob at 127 lights upper LED end brighter than lower end");
 
 	std::printf("\n=== SUMMARY: %d passed, %d failed (audioSampleTimer=%u) ===\n", g_pass, g_fail,
 	            AudioEngine::audioSampleTimer);
