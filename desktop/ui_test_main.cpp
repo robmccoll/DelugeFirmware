@@ -1,7 +1,7 @@
-// True -m32 desktop Deluge UI + HID + stacked-menu E2E harness.
-// Drives the REAL SevenSegment display, REAL SoundEditor navigation stack,
-// REAL Buttons::buttonAction() / encoders::interpretEncoders(false) pipeline,
-// and asserts live VirtualPICState (7-seg bytes/text, LED updates) + BusFX state.
+// True -m32 desktop Deluge UI + HID + Matrix + stacked-menu E2E harness.
+// Drives the REAL SevenSegment display, REAL PadLEDs/MatrixDriver, REAL SoundEditor
+// navigation stack, REAL Buttons::buttonAction() / encoders::interpretEncoders(false),
+// and asserts live VirtualPICState (7-seg bytes/text, LED updates, 18x8 RGB pads).
 #include "definitions_cxx.hpp"
 #include "gui/menu_item/fx_sends/bus_fx_menus.h"
 #include "gui/menu_item/submenu.h"
@@ -16,9 +16,11 @@
 #include "hid/display/seven_segment.h"
 #include "hid/encoder_input.h"
 #include "hid/encoders.h"
-#include "platform/virtual_pic_state.h"
+#include "hid/led/pad_leds.h"
+#include "hid/matrix/matrix_driver.h"
 #include "model/clip/instrument_clip.h"
 #include "model/song/song.h"
+#include "platform/virtual_pic_state.h"
 #include "processing/engines/audio_engine.h"
 #include <cstdint>
 #include <cstdio>
@@ -97,7 +99,31 @@ int main() {
 	dumpPic("7seg smoke");
 	check(vpic.sevenSegString() == "FX 1", "SevenSegment::setText(\"FX 1\") decodes identically through VirtualPIC");
 
-	// 2. Direct BusFX menu round-trips
+	// 2. Un-dimmed Pad Matrix RGB Mirror Test (before SoundEditor greyout is active)
+	std::printf("\n--- Pad Matrix RGB Mirror (Pre-Menu Full Brightness) ---\n");
+	uint64_t padUpdatesBefore = vpic.padUpdates;
+	PadLEDs::image[0][0] = {255, 0, 0};     // (x=0, y=0) pure red
+	PadLEDs::image[3][13] = {0, 200, 100};  // (x=13, y=3) reverb pad marker
+	PadLEDs::image[0][14] = {0, 180, 255};  // (x=14, y=0) delay pad marker
+	PadLEDs::image[7][15] = {255, 255, 40}; // (x=15, y=7) top-right corner
+	PadLEDs::sendOutMainPadColours();
+	std::printf("  [INFO] Full RGB: pad(0,0)=(%u,%u,%u) pad(13,3)=(%u,%u,%u) pad(14,0)=(%u,%u,%u) pad(15,7)=(%u,%u,%u) updates=%llu\n",
+	            vpic.pads[0][0].r, vpic.pads[0][0].g, vpic.pads[0][0].b,
+	            vpic.pads[13][3].r, vpic.pads[13][3].g, vpic.pads[13][3].b,
+	            vpic.pads[14][0].r, vpic.pads[14][0].g, vpic.pads[14][0].b,
+	            vpic.pads[15][7].r, vpic.pads[15][7].g, vpic.pads[15][7].b,
+	            static_cast<unsigned long long>(vpic.padUpdates));
+	check(vpic.padUpdates > padUpdatesBefore, "PadLEDs::sendOutMainPadColours() pushed frames to VirtualPIC");
+	check(vpic.pads[0][0].r == 255 && vpic.pads[0][0].g == 0 && vpic.pads[0][0].b == 0,
+	      "VirtualPIC pad (0,0) mirrors exact RGB (255,0,0)");
+	check(vpic.pads[13][3].r == 0 && vpic.pads[13][3].g == 200 && vpic.pads[13][3].b == 100,
+	      "VirtualPIC pad (13,3) mirrors exact RGB (0,200,100)");
+	check(vpic.pads[14][0].r == 0 && vpic.pads[14][0].g == 180 && vpic.pads[14][0].b == 255,
+	      "VirtualPIC pad (14,0) mirrors exact RGB (0,180,255)");
+	check(vpic.pads[15][7].r == 255 && vpic.pads[15][7].g == 255 && vpic.pads[15][7].b == 40,
+	      "VirtualPIC pad (15,7) mirrors exact RGB (255,255,40)");
+
+	// 3. Direct BusFX menu round-trips
 	AudioEngine::ensureSendBusFXInit();
 	busFX1LevelMenu.readCurrentValue();
 	busFX1LevelMenu.setValue(37);
@@ -119,7 +145,7 @@ int main() {
 	busFX1S1OffsetMenu.setValue(10);
 	busFX1S1OffsetMenu.writeCurrentValue();
 
-	// 3. Stacked-menu HID E2E test via REAL SoundEditor + Buttons + Encoders
+	// 4. Stacked-menu HID E2E test via REAL SoundEditor + Buttons + Encoders
 	std::printf("\n--- Stacked Menu HID Sequence (Bus FX Bank -> FX 1 -> Slot 1 -> Offset) ---\n");
 	static InstrumentClip hostClip;
 	hostSong.setCurrentClip(&hostClip);
@@ -129,6 +155,7 @@ int main() {
 	tickMs(10);
 	dumpPic("open busFXBank");
 	uint64_t segBefore = vpic.sevenSegUpdates;
+
 
 	// At Bus FX Bank menu, busFX1Menu is index 0 -> press SELECT_ENC to enter busFX1Menu
 	pressButton(deluge::hid::button::SELECT_ENC);
@@ -196,7 +223,50 @@ int main() {
 	dumpPic("toggle FX1 Mute");
 	std::printf("  [INFO] FX1 muted after SELECT_ENC = %d\n", AudioEngine::gSendBuses.buses[0].muted ? 1 : 0);
 	check(AudioEngine::gSendBuses.buses[0].muted, "SELECT_ENC toggled live FX1 Mute to true");
-	check((vpic.sevenSeg[3] & 0x80u) != 0 && vpic.sevenSegString() == "mUtE.", "7-seg shows \"mUtE.\" with decimal dot lit");
+	check((vpic.sevenSeg[3] & 0x80u) != 0 && vpic.sevenSegString() == "mUtE.",
+	      "7-seg shows \"mUtE.\" with decimal dot lit");
+
+	// Verify real SoundEditor greyout dimmed the background pads once inside FX1 submenu
+	PadLEDs::image[0][0] = {255, 0, 0};
+	PadLEDs::sendOutMainPadColours();
+	std::printf("  [INFO] Menu-open greyout: pad(0,0)=(%u,%u,%u)\n",
+	            vpic.pads[0][0].r, vpic.pads[0][0].g, vpic.pads[0][0].b);
+	check(vpic.pads[0][0].r < 255 && vpic.pads[0][0].r > vpic.pads[0][0].g && vpic.pads[0][0].r > vpic.pads[0][0].b,
+	      "SoundEditor greyout dimmed pad (0,0) while preserving red hue");
+
+	// 5. MatrixDriver physical press/release & SHIFT+Pad shortcut routing
+	std::printf("\n--- MatrixDriver Press/Release & SHIFT+Pad Shortcuts ---\n");
+	check(!matrixDriver.padStates[13][3], "padStates[13][3] starts released");
+	matrixDriver.padAction(13, 3, 100);
+	check(matrixDriver.padStates[13][3], "MatrixDriver::padAction(13,3,100) latched padStates[13][3]=true");
+	matrixDriver.padAction(13, 3, 0);
+	check(!matrixDriver.padStates[13][3], "MatrixDriver::padAction(13,3,0) cleared padStates[13][3]=false");
+
+	Buttons::buttonAction(deluge::hid::button::SHIFT, true, false);
+	tickMs(10);
+	uint64_t segBeforeRev = vpic.sevenSegUpdates;
+	MenuItem* itemBeforeRev = soundEditor.getCurrentMenuItem();
+	matrixDriver.padAction(13, 3, 100);
+	tickMs(10);
+	matrixDriver.padAction(13, 3, 0);
+	Buttons::buttonAction(deluge::hid::button::SHIFT, false, false);
+	tickMs(10);
+	dumpPic("SHIFT+(13,3) Rev");
+	check(soundEditor.getCurrentMenuItem() != itemBeforeRev || vpic.sevenSegUpdates > segBeforeRev,
+	      "SHIFT+Pad(13,3) routed through real shortcut matrix");
+
+	Buttons::buttonAction(deluge::hid::button::SHIFT, true, false);
+	tickMs(10);
+	uint64_t segBeforeDly = vpic.sevenSegUpdates;
+	MenuItem* itemBeforeDly = soundEditor.getCurrentMenuItem();
+	matrixDriver.padAction(14, 0, 100);
+	tickMs(10);
+	matrixDriver.padAction(14, 0, 0);
+	Buttons::buttonAction(deluge::hid::button::SHIFT, false, false);
+	tickMs(10);
+	dumpPic("SHIFT+(14,0) Dly");
+	check(soundEditor.getCurrentMenuItem() != itemBeforeDly || vpic.sevenSegUpdates > segBeforeDly,
+	      "SHIFT+Pad(14,0) routed through real shortcut matrix");
 
 	std::printf("\n=== SUMMARY: %d passed, %d failed (audioSampleTimer=%u) ===\n", g_pass, g_fail,
 	            AudioEngine::audioSampleTimer);
