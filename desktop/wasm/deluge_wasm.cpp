@@ -1,0 +1,221 @@
+// C-ABI implementation wrapping the real Deluge firmware stack for desktop/WASM UIs.
+#include "wasm/deluge_wasm.h"
+
+#include "definitions_cxx.hpp"
+#include "gui/ui/sound_editor.h"
+#include "gui/ui/ui.h"
+#include "gui/ui_timer_manager.h"
+#include "gui/views/instrument_clip_view.h"
+#include "hid/button.h"
+#include "hid/buttons.h"
+#include "hid/display/display.h"
+#include "hid/display/seven_segment.h"
+#include "hid/encoder_input.h"
+#include "hid/encoders.h"
+#include "hid/led/indicator_leds.h"
+#include "hid/led/pad_leds.h"
+#include "hid/matrix/matrix_driver.h"
+#include "model/clip/instrument_clip.h"
+#include "model/song/song.h"
+#include "platform/virtual_pic_state.h"
+#include "processing/engines/audio_engine.h"
+#include "processing/sound/sound_instrument.h"
+
+#include <array>
+#include <cstdint>
+#include <cstring>
+
+deluge::hid::Display* display = nullptr;
+
+namespace deluge::desktop {
+void setHostSystemTimeMs(uint32_t ms);
+} // namespace deluge::desktop
+
+namespace {
+
+bool g_initialized = false;
+uint64_t g_total_samples = 0;
+
+uint8_t g_pads_rgb_packed[DELUGE_PADS_RGB_BYTES]{};
+uint8_t g_gold_knobs_packed[DELUGE_NUM_GOLD_KNOBS * DELUGE_GOLD_KNOB_LEDS]{};
+char g_seven_seg_text_buf[DELUGE_SEVEN_SEG_LEN * 2 + 1]{};
+
+deluge::hid::display::SevenSegment& hostSevenSeg() {
+	static deluge::hid::display::SevenSegment s{};
+	return s;
+}
+
+Song& hostSong() {
+	static Song s{};
+	return s;
+}
+
+SoundInstrument& hostSynth() {
+	static SoundInstrument s{};
+	return s;
+}
+
+InstrumentClip& hostSynthClip() {
+	static InstrumentClip c{};
+	return c;
+}
+
+} // namespace
+
+extern "C" {
+
+DELUGE_WASM_EXPORT void deluge_init(void) {
+	if (g_initialized) {
+		return;
+	}
+	auto& vpic = deluge::desktop::virtualPIC();
+	vpic.reset();
+
+	auto& seg = hostSevenSeg();
+	display = &seg;
+
+	auto& song = hostSong();
+	auto& synth = hostSynth();
+	auto& clip = hostSynthClip();
+
+	currentSong = &song;
+	clip.output = &synth;
+	clip.paramManager.setupWithPatching();
+	synth.setupAsDefaultSynth(&clip.paramManager);
+	song.setCurrentClip(&clip);
+
+	AudioEngine::ensureSendBusFXInit();
+	setRootUILowLevel(&instrumentClipView);
+
+	// Seed a clean initial UI frame
+	indicator_leds::setKnobIndicatorLevel(0, 64, false);
+	indicator_leds::setKnobIndicatorLevel(1, 64, false);
+	seg.setText("DLGE");
+	PadLEDs::sendOutMainPadColours();
+
+	g_total_samples = 0;
+	deluge::desktop::setHostSystemTimeMs(0);
+	g_initialized = true;
+}
+
+DELUGE_WASM_EXPORT void deluge_step(int32_t samples) {
+	if (!g_initialized || samples <= 0) {
+		return;
+	}
+	g_total_samples += static_cast<uint64_t>(samples);
+	AudioEngine::audioSampleTimer += static_cast<uint32_t>(samples);
+	uint32_t ms = static_cast<uint32_t>((g_total_samples * 1000ull) / 44100ull);
+	deluge::desktop::setHostSystemTimeMs(ms);
+	uiTimerManager.routine();
+}
+
+DELUGE_WASM_EXPORT void deluge_pad_action(int32_t x, int32_t y, int32_t velocity) {
+	if (!g_initialized) {
+		return;
+	}
+	if (x < 0 || x >= DELUGE_TOTAL_COLS || y < 0 || y >= DELUGE_TOTAL_ROWS) {
+		return;
+	}
+	matrixDriver.padAction(x, y, velocity);
+}
+
+DELUGE_WASM_EXPORT void deluge_button_action(int32_t button_id, int32_t on) {
+	if (!g_initialized || button_id < 0) {
+		return;
+	}
+	Buttons::buttonAction(static_cast<deluge::hid::Button>(button_id), on != 0, false);
+}
+
+DELUGE_WASM_EXPORT void deluge_select_encoder(int32_t delta) {
+	if (!g_initialized || delta == 0) {
+		return;
+	}
+	deluge::hid::encoders::select.restore(delta);
+	deluge::hid::encoders::interpretEncoders(false);
+}
+
+DELUGE_WASM_EXPORT void deluge_mod_encoder(int32_t index, int32_t edges) {
+	if (!g_initialized || index < 0 || index >= DELUGE_NUM_GOLD_KNOBS || edges == 0) {
+		return;
+	}
+	deluge::hid::encoders::modEncoderAt(static_cast<size_t>(index)).apply_edges(static_cast<int8_t>(edges));
+	deluge::hid::encoders::interpretEncoders(false);
+}
+
+DELUGE_WASM_EXPORT void deluge_render_pads(void) {
+	if (!g_initialized) {
+		return;
+	}
+	PadLEDs::sendOutMainPadColours();
+}
+
+DELUGE_WASM_EXPORT const uint8_t* deluge_get_pads_rgb(void) {
+	auto& vpic = deluge::desktop::virtualPIC();
+	for (int32_t y = 0; y < DELUGE_TOTAL_ROWS; ++y) {
+		for (int32_t x = 0; x < DELUGE_TOTAL_COLS; ++x) {
+			const auto& px = vpic.pads[static_cast<size_t>(x)][static_cast<size_t>(y)];
+			const size_t idx = static_cast<size_t>((y * DELUGE_TOTAL_COLS + x) * 3);
+			g_pads_rgb_packed[idx + 0] = px.r;
+			g_pads_rgb_packed[idx + 1] = px.g;
+			g_pads_rgb_packed[idx + 2] = px.b;
+		}
+	}
+	return g_pads_rgb_packed;
+}
+
+DELUGE_WASM_EXPORT const uint8_t* deluge_get_seven_seg_bytes(void) {
+	return deluge::desktop::virtualPIC().sevenSeg.data();
+}
+
+DELUGE_WASM_EXPORT const char* deluge_get_seven_seg_text(void) {
+	std::string s = deluge::desktop::virtualPIC().sevenSegString();
+	const size_t n = (s.size() < sizeof(g_seven_seg_text_buf) - 1) ? s.size() : (sizeof(g_seven_seg_text_buf) - 1);
+	std::memcpy(g_seven_seg_text_buf, s.data(), n);
+	g_seven_seg_text_buf[n] = '\0';
+	return g_seven_seg_text_buf;
+}
+
+DELUGE_WASM_EXPORT const uint8_t* deluge_get_gold_knobs(void) {
+	auto& vpic = deluge::desktop::virtualPIC();
+	for (int32_t k = 0; k < DELUGE_NUM_GOLD_KNOBS; ++k) {
+		for (int32_t i = 0; i < DELUGE_GOLD_KNOB_LEDS; ++i) {
+			g_gold_knobs_packed[k * DELUGE_GOLD_KNOB_LEDS + i] =
+			    vpic.goldKnobs[static_cast<size_t>(k)][static_cast<size_t>(i)];
+		}
+	}
+	return g_gold_knobs_packed;
+}
+
+DELUGE_WASM_EXPORT int32_t deluge_get_led_state(int32_t led_index) {
+	auto& vpic = deluge::desktop::virtualPIC();
+	if (led_index < 0 || static_cast<size_t>(led_index) >= vpic.leds.size()) {
+		return 0;
+	}
+	return vpic.leds[static_cast<size_t>(led_index)] ? 1 : 0;
+}
+
+DELUGE_WASM_EXPORT int32_t deluge_get_menu_depth(void) {
+	return static_cast<int32_t>(soundEditor.navigationDepth);
+}
+
+DELUGE_WASM_EXPORT uint32_t deluge_get_audio_sample_timer(void) {
+	return AudioEngine::audioSampleTimer;
+}
+
+DELUGE_WASM_EXPORT uint32_t deluge_get_pad_updates(void) {
+	return static_cast<uint32_t>(deluge::desktop::virtualPIC().padUpdates);
+}
+
+DELUGE_WASM_EXPORT uint32_t deluge_get_seven_seg_updates(void) {
+	return static_cast<uint32_t>(deluge::desktop::virtualPIC().sevenSegUpdates);
+}
+
+DELUGE_WASM_EXPORT uint32_t deluge_get_gold_knob_updates(void) {
+	return static_cast<uint32_t>(deluge::desktop::virtualPIC().goldKnobUpdates);
+}
+
+DELUGE_WASM_EXPORT uint32_t deluge_get_led_updates(void) {
+	return static_cast<uint32_t>(deluge::desktop::virtualPIC().ledUpdates);
+}
+
+} // extern "C"
