@@ -213,6 +213,7 @@
   <div class="status-bar">
     <span id="status">Loading Deluge WASM…</span>
     <button id="audioBtn" disabled>Start Audio</button>
+    <button id="noteBtn" disabled title="Or press Z–M on keyboard (C4–B4)">Hold C4</button>
     <button id="mountSdBtn" disabled>Mount SD Folder</button>
     <button id="mountOpfsBtn" disabled>Use OPFS SD</button>
     <button id="syncSdBtn" disabled>Sync SD</button>
@@ -359,10 +360,35 @@
       const getMenuDepth = Module._deluge_get_menu_depth;
       const getTimer = Module._deluge_get_audio_sample_timer;
       const getPeak = Module._deluge_get_audio_peak;
+      const noteOn = Module._deluge_note_on;
+      const noteOff = Module._deluge_note_off;
 
       init();
       statusEl.textContent = "Deluge WASM Ready";
       audioBtn.disabled = false;
+      const noteBtn = document.getElementById("noteBtn");
+      noteBtn.disabled = false;
+      noteBtn.addEventListener("pointerdown", (e) => { e.preventDefault(); noteOn(60, 100); });
+      noteBtn.addEventListener("pointerup", () => noteOff(60));
+      noteBtn.addEventListener("pointerleave", () => noteOff(60));
+
+      const KEY_NOTES = { z: 60, s: 61, x: 62, d: 63, c: 64, v: 65, g: 66, b: 67, h: 68, n: 69, j: 70, m: 71 };
+      const heldKeys = new Set();
+      window.addEventListener("keydown", (e) => {
+        if (e.repeat) return;
+        const note = KEY_NOTES[e.key.toLowerCase()];
+        if (note !== undefined && !heldKeys.has(note)) {
+          heldKeys.add(note);
+          noteOn(note, 100);
+        }
+      });
+      window.addEventListener("keyup", (e) => {
+        const note = KEY_NOTES[e.key.toLowerCase()];
+        if (note !== undefined) {
+          heldKeys.delete(note);
+          noteOff(note);
+        }
+      });
 
       const mountSdBtn = document.getElementById("mountSdBtn");
       const mountOpfsBtn = document.getElementById("mountOpfsBtn");

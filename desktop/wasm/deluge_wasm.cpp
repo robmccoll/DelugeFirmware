@@ -17,9 +17,13 @@
 #include "hid/matrix/matrix_driver.h"
 #include "model/clip/instrument_clip.h"
 #include "model/song/song.h"
+#include "model/model_stack.h"
+#include "modulation/patch/patch_cable_set.h"
+void functionsInit();
 #include "platform/virtual_pic_state.h"
 #include "processing/engines/audio_engine.h"
 #include "processing/sound/sound_instrument.h"
+#include "model/voice/voice.h"
 #include "fatfs/fatfs.hpp"
 
 #include <array>
@@ -84,6 +88,8 @@ DELUGE_WASM_EXPORT void deluge_init(void) {
 	}
 	auto& vpic = deluge::desktop::virtualPIC();
 	vpic.reset();
+	functionsInit();
+	AudioEngine::init();
 
 	auto& seg = hostSevenSeg();
 	display = &seg;
@@ -97,10 +103,22 @@ DELUGE_WASM_EXPORT void deluge_init(void) {
 	GlobalEffectable::initParams(&song.paramManager);
 	clip.output = &synth;
 	clip.paramManager.setupWithPatching();
+	Sound::initParams(&clip.paramManager);
 	synth.setupAsDefaultSynth(&clip.paramManager);
+	song.addOutput(&synth);
 	song.setCurrentClip(&clip);
+	char initMsMem[MODEL_STACK_MAX_SIZE];
+	ModelStackWithTimelineCounter* msClip = setupModelStackWithSong(initMsMem, &song)->addTimelineCounter(&clip);
+	synth.setActiveClip(msClip, PgmChangeSend::NEVER);
+	synth.inValidState = true;
+	ModelStackWithParamCollection* msPc = msClip
+	                                          ->addOtherTwoThingsButNoNoteRow(&synth, &clip.paramManager)
+	                                          ->addParamCollectionSummary(clip.paramManager.getPatchCableSetSummary());
+	static_cast<PatchCableSet*>(msPc->paramCollection)->setupPatching(msPc);
+	synth.patcher.performInitialPatching(synth, clip.paramManager);
+	// Also ensure Sound::setupPatching registers the default synth param manager
+	synth.setupPatchingForAllParamManagers(msClip->song);
 
-	AudioEngine::init();
 	AudioEngine::ensureSendBusFXInit();
 	setRootUILowLevel(&instrumentClipView);
 
@@ -224,6 +242,32 @@ DELUGE_WASM_EXPORT int32_t deluge_render_audio(float* out_interleaved_lr, int32_
 	g_last_peak_r = peakR;
 	uiTimerManager.routine();
 	return rendered;
+}
+
+DELUGE_WASM_EXPORT void deluge_note_on(int32_t note, int32_t velocity) {
+	if (!g_initialized) {
+		return;
+	}
+	if (velocity <= 0) {
+		deluge_note_off(note);
+		return;
+	}
+	static constexpr int16_t kZeroMpe[3]{0, 0, 0};
+	char msMem[MODEL_STACK_MAX_SIZE];
+	ModelStackWithThreeMainThings* ms =
+	    setupModelStackWithSong(msMem, &hostSong())->addTimelineCounter(&hostSynthClip())->addOtherTwoThingsButNoNoteRow(&hostSynth(), &hostSynthClip().paramManager);
+	hostSynth().sendNote(ms, true, note, kZeroMpe, MIDI_CHANNEL_NONE, static_cast<uint8_t>(velocity), 0, 0, 0);
+}
+
+DELUGE_WASM_EXPORT void deluge_note_off(int32_t note) {
+	if (!g_initialized) {
+		return;
+	}
+	static constexpr int16_t kZeroMpe[3]{0, 0, 0};
+	char msMem[MODEL_STACK_MAX_SIZE];
+	ModelStackWithThreeMainThings* ms =
+	    setupModelStackWithSong(msMem, &hostSong())->addTimelineCounter(&hostSynthClip())->addOtherTwoThingsButNoNoteRow(&hostSynth(), &hostSynthClip().paramManager);
+	hostSynth().sendNote(ms, false, note, kZeroMpe, MIDI_CHANNEL_NONE, 0, 0, 0, 0);
 }
 
 DELUGE_WASM_EXPORT void deluge_get_audio_peak(float* out_l, float* out_r) {

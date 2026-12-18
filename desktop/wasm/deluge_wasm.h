@@ -51,6 +51,10 @@ DELUGE_WASM_EXPORT int32_t deluge_sd_exists(const char* path);
 DELUGE_WASM_EXPORT int32_t deluge_render_audio(float* out_interleaved_lr, int32_t frames);
 DELUGE_WASM_EXPORT void deluge_get_audio_peak(float* out_l, float* out_r);
 
+// Trigger notes directly on the active SoundInstrument (MIDI note 0..127, velocity 1..127).
+DELUGE_WASM_EXPORT void deluge_note_on(int32_t note, int32_t velocity);
+DELUGE_WASM_EXPORT void deluge_note_off(int32_t note);
+
 // State snapshot getters (pointers remain valid across calls, zero heap allocs).
 // RGB buffer layout: [y * DELUGE_TOTAL_COLS + x] * 3 => (r, g, b).
 DELUGE_WASM_EXPORT const uint8_t* deluge_get_pads_rgb(void);
