@@ -40,6 +40,12 @@ DELUGE_WASM_EXPORT void deluge_mod_encoder(int32_t index, int32_t edges);
 // Trigger an immediate pad RGB flush into VirtualPICState.
 DELUGE_WASM_EXPORT void deluge_render_pads(void);
 
+// Mount a POSIX / Emscripten MEMFS directory as the Deluge SD card root (e.g. "/sd").
+// Returns 0 on success, non-zero FRESULT error code on failure.
+DELUGE_WASM_EXPORT int32_t deluge_mount_sd(const char* root_path);
+// Returns 1 if `path` exists inside the mounted SD root, 0 otherwise.
+DELUGE_WASM_EXPORT int32_t deluge_sd_exists(const char* path);
+
 // Render `frames` interleaved stereo float32 samples (L, R, L, R...) through AudioEngine::routine().
 // Returns number of frames rendered (always `frames` when initialized).
 DELUGE_WASM_EXPORT int32_t deluge_render_audio(float* out_interleaved_lr, int32_t frames);

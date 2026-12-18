@@ -213,6 +213,10 @@
   <div class="status-bar">
     <span id="status">Loading Deluge WASM…</span>
     <button id="audioBtn" disabled>Start Audio</button>
+    <button id="mountSdBtn" disabled>Mount SD Folder</button>
+    <button id="mountOpfsBtn" disabled>Use OPFS SD</button>
+    <button id="syncSdBtn" disabled>Sync SD</button>
+    <span id="sdStatus">SD: unmounted</span>
     <span id="telemetry">7seg: ---- | timer: 0</span>
   </div>
 
@@ -264,6 +268,7 @@
     </div>
   </div>
 
+  <script src="sd_fs.js"></script>
   <script src="deluge_wasm.js"></script>
   <script>
     // Segment bitmask order matching VirtualPICState (A=0x40,B=0x20,C=0x10,D=0x08,E=0x04,F=0x02,G=0x01,DP=0x80)
@@ -358,6 +363,46 @@
       init();
       statusEl.textContent = "Deluge WASM Ready";
       audioBtn.disabled = false;
+
+      const mountSdBtn = document.getElementById("mountSdBtn");
+      const mountOpfsBtn = document.getElementById("mountOpfsBtn");
+      const syncSdBtn = document.getElementById("syncSdBtn");
+      const sdStatus = document.getElementById("sdStatus");
+
+      mountSdBtn.disabled = !window.DelugeSD.hasDirectoryPicker();
+      mountOpfsBtn.disabled = !window.DelugeSD.hasOPFS();
+
+      mountSdBtn.addEventListener("click", async () => {
+        try {
+          sdStatus.textContent = "SD: mounting…";
+          const s = await window.DelugeSD.mountLocalFolder(Module);
+          sdStatus.textContent = `SD: ${s.name} (${s.files} files, ${(s.bytes/1024).toFixed(1)} KB)`;
+          syncSdBtn.disabled = false;
+        } catch (err) {
+          sdStatus.textContent = `SD error: ${err.message}`;
+        }
+      });
+
+      mountOpfsBtn.addEventListener("click", async () => {
+        try {
+          sdStatus.textContent = "SD: mounting OPFS…";
+          const s = await window.DelugeSD.mountOPFS(Module);
+          sdStatus.textContent = `SD: OPFS (${s.files} files, ${(s.bytes/1024).toFixed(1)} KB)`;
+          syncSdBtn.disabled = false;
+        } catch (err) {
+          sdStatus.textContent = `SD error: ${err.message}`;
+        }
+      });
+
+      syncSdBtn.addEventListener("click", async () => {
+        try {
+          sdStatus.textContent = "SD: syncing…";
+          const s = await window.DelugeSD.syncToDisk(Module);
+          sdStatus.textContent = `SD synced: ${s.files} files (${(s.bytes/1024).toFixed(1)} KB)`;
+        } catch (err) {
+          sdStatus.textContent = `Sync error: ${err.message}`;
+        }
+      });
 
       // Wire pad matrix
       for (let i = 0; i < padEls.length; i++) {

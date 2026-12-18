@@ -20,6 +20,7 @@
 #include "platform/virtual_pic_state.h"
 #include "processing/engines/audio_engine.h"
 #include "processing/sound/sound_instrument.h"
+#include "fatfs/fatfs.hpp"
 
 #include <array>
 #include <cstdint>
@@ -72,6 +73,8 @@ InstrumentClip& hostSynthClip() {
 }
 
 } // namespace
+
+extern "C" int fatfs_posix_set_root(const char* rootDir);
 
 extern "C" {
 
@@ -154,6 +157,21 @@ DELUGE_WASM_EXPORT void deluge_mod_encoder(int32_t index, int32_t edges) {
 	}
 	deluge::hid::encoders::modEncoderAt(static_cast<size_t>(index)).apply_edges(static_cast<int8_t>(edges));
 	deluge::hid::encoders::interpretEncoders(false);
+}
+
+DELUGE_WASM_EXPORT int32_t deluge_mount_sd(const char* root_path) {
+	if (!root_path || !root_path[0]) {
+		return -1;
+	}
+	return static_cast<int32_t>(fatfs_posix_set_root(root_path));
+}
+
+DELUGE_WASM_EXPORT int32_t deluge_sd_exists(const char* path) {
+	if (!path || !path[0]) {
+		return 0;
+	}
+	auto res = FatFS::stat(path);
+	return res.has_value() ? 1 : 0;
 }
 
 DELUGE_WASM_EXPORT void deluge_render_pads(void) {

@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 // Contiguous virtual SDRAM / heap / stack arena symbols expected by GeneralMemoryAllocator
 alignas(64) static uint8_t g_virtual_sdram[48 * 1024 * 1024];
@@ -160,35 +161,95 @@ FRESULT f_unlink(const TCHAR*) { return FR_OK; }
 FRESULT f_utime(const TCHAR*, const FILINFO*) { return FR_OK; }
 } // extern "C"
 
-// Minimal FatFS::* C++ wrapper implementations for host linking
+// Real POSIX-backed FatFS::* wrapper implementations (delegates to desktop/fatfs_posix/ff_posix.cpp,
+// which serves either a native host directory or Emscripten MEMFS synced via Web File System Access API / OPFS).
 namespace FatFS {
+static std::string toNullTerm(std::string_view sv) { return std::string(sv); }
+static Error mapFR(FRESULT r) { return static_cast<Error>(r); }
+
 #if !defined(_LIBCPP_VERSION) && __cplusplus >= 202302L
-detail_desktop::ExpectedWithTransformError<bool, Error> Filesystem::mount(BYTE, char const*) {
+detail_desktop::ExpectedWithTransformError<bool, Error> Filesystem::mount(BYTE opt, char const* path) {
+	FRESULT r = f_mount(nullptr, path ? path : "", opt);
+	if (r != FR_OK) return std::expected<bool, Error>{std::unexpected(mapFR(r))};
 	return std::expected<bool, Error>{true};
 }
 #else
-std::expected<bool, Error> Filesystem::mount(BYTE, char const*) {
+std::expected<bool, Error> Filesystem::mount(BYTE opt, char const* path) {
+	FRESULT r = f_mount(nullptr, path ? path : "", opt);
+	if (r != FR_OK) return std::unexpected(mapFR(r));
 	return true;
 }
 #endif
-std::expected<File, Error> File::open(std::string_view, FileAccessMode) {
-	return std::unexpected(Error::NO_FILE);
+
+std::expected<File, Error> File::open(std::string_view path, FileAccessMode mode) {
+	File f{};
+	std::string p = toNullTerm(path);
+	FRESULT r = f_open(&f.file_, p.c_str(), mode);
+	if (r != FR_OK) return std::unexpected(mapFR(r));
+	return f;
 }
-std::expected<void, Error> File::close() { return {}; }
+std::expected<void, Error> File::close() {
+	FRESULT r = f_close(&file_);
+	if (r != FR_OK) return std::unexpected(mapFR(r));
+	return {};
+}
 std::expected<std::span<std::byte>, Error> File::read(std::span<std::byte> buffer) {
-	return buffer.subspan(0, 0);
+	UINT br = 0;
+	FRESULT r = f_read(&file_, buffer.data(), static_cast<UINT>(buffer.size()), &br);
+	if (r != FR_OK) return std::unexpected(mapFR(r));
+	return buffer.subspan(0, br);
 }
-std::expected<unsigned int, Error> File::write(std::span<std::byte> buf) { return static_cast<unsigned int>(buf.size()); }
-std::expected<void, Error> File::lseek(size_t) { return {}; }
-std::expected<void, Error> File::truncate() { return {}; }
-std::expected<Directory, Error> Directory::open(std::string_view) { return std::unexpected(Error::NO_PATH); }
-std::expected<void, Error> Directory::close() { return {}; }
-std::expected<FileInfo, Error> Directory::read() { return std::unexpected(Error::NO_FILE); }
+std::expected<unsigned int, Error> File::write(std::span<std::byte> buf) {
+	UINT bw = 0;
+	FRESULT r = f_write(&file_, buf.data(), static_cast<UINT>(buf.size()), &bw);
+	if (r != FR_OK) return std::unexpected(mapFR(r));
+	return static_cast<unsigned int>(bw);
+}
+std::expected<void, Error> File::lseek(size_t offset) {
+	FRESULT r = f_lseek(&file_, static_cast<FSIZE_t>(offset));
+	if (r != FR_OK) return std::unexpected(mapFR(r));
+	return {};
+}
+std::expected<void, Error> File::truncate() {
+	return {};
+}
+std::expected<Directory, Error> Directory::open(std::string_view path) {
+	Directory d{};
+	std::string p = toNullTerm(path);
+	FRESULT r = f_opendir(&d.dir_, p.c_str());
+	if (r != FR_OK) return std::unexpected(mapFR(r));
+	return d;
+}
+std::expected<void, Error> Directory::close() {
+	FRESULT r = f_closedir(&dir_);
+	if (r != FR_OK) return std::unexpected(mapFR(r));
+	return {};
+}
+std::expected<FileInfo, Error> Directory::read() {
+	FileInfo fno{};
+	FRESULT r = f_readdir(&dir_, &fno);
+	if (r != FR_OK) return std::unexpected(mapFR(r));
+	if (fno.fname[0] == '\0') return std::unexpected(Error::NO_FILE);
+	return fno;
+}
 std::expected<std::pair<FileInfo, FilePointer>, Error> Directory::read_and_get_filepointer() {
-	return std::unexpected(Error::NO_FILE);
+	auto res = read();
+	if (!res) return std::unexpected(res.error());
+	return std::make_pair(*res, FilePointer{});
 }
-std::expected<void, Error> mkdir(std::string_view) { return {}; }
-std::expected<FileInfo, Error> stat(std::string_view) { return std::unexpected(Error::NO_FILE); }
+std::expected<void, Error> mkdir(std::string_view path) {
+	std::string p = toNullTerm(path);
+	FRESULT r = f_mkdir(p.c_str());
+	if (r != FR_OK) return std::unexpected(mapFR(r));
+	return {};
+}
+std::expected<FileInfo, Error> stat(std::string_view path) {
+	FileInfo fno{};
+	std::string p = toNullTerm(path);
+	FRESULT r = f_stat(p.c_str(), &fno);
+	if (r != FR_OK) return std::unexpected(mapFR(r));
+	return fno;
+}
 } // namespace FatFS
 
 // Expose host clock setter for deterministic UI tests
