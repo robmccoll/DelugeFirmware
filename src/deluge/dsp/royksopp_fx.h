@@ -384,8 +384,10 @@ inline void processGlitch(int32_t* interleavedLR, int32_t numFrames, float* ring
 
 	// Mode: 0 = Forward repeat, 1 = Reverse slice, 2 = Half-speed, 3 = Pitch-drop
 	const int mode = (off < 0.25f) ? 0 : ((off < 0.50f) ? 1 : ((off < 0.75f) ? 2 : 3));
-	const int32_t maxSlice = std::max<int32_t>(256, ringSize / 2);
-	const int32_t sliceLen = std::clamp<int32_t>(static_cast<int32_t>(256 + (1.0f - rate) * (maxSlice - 256)), 256, maxSlice);
+	const int32_t minSlice = 64;
+	const int32_t maxSlice = std::max<int32_t>(minSlice, ringSize - 16);
+	const int32_t sliceLen =
+	    std::clamp<int32_t>(static_cast<int32_t>(minSlice + (1.0f - rate) * (maxSlice - minSlice)), minSlice, maxSlice);
 
 	if (active && !st.frozen) {
 		st.frozen = true;
