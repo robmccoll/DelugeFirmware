@@ -183,6 +183,10 @@
       background: #272216;
       border: 1px solid #443b28;
     }
+    .pad.pad-held {
+      outline: 2px solid rgba(255, 255, 255, 0.9);
+      outline-offset: -2px;
+    }
     .hw-btn.led-on {
       background: radial-gradient(circle at 40% 35%, #ff8a65 0%, #ff3b30 55%, #b71c1c 100%) !important;
       border-color: #ff6e5a !important;
@@ -742,8 +746,16 @@
           e.preventDefault();
           el.setPointerCapture(e.pointerId);
           padAction(x, y, 100);
+          if (spaceHeld) {
+            const key = `${x},${y}`;
+            heldPads.set(key, { x, y, el });
+            el.classList.add("pad-held");
+          }
         });
-        el.addEventListener("pointerup", () => padAction(x, y, 0));
+        el.addEventListener("pointerup", () => {
+          if (spaceHeld && heldPads.has(`${x},${y}`)) return;
+          padAction(x, y, 0);
+        });
       }
 
       // Draggable / scrollable encoders
@@ -792,7 +804,27 @@
 
       const KEY_NOTES = { z: 60, s: 61, x: 62, d: 63, c: 64, v: 65, g: 66, b: 67, h: 68, n: 69, j: 70, m: 71 };
       const heldKeys = new Set();
+      let spaceHeld = false;
+      const heldPads = new Map();
+      function releaseHeldPads() {
+        for (const { x, y, el } of heldPads.values()) {
+          padAction(x, y, 0);
+          el.classList.remove("pad-held");
+        }
+        heldPads.clear();
+      }
+      window.addEventListener("blur", () => {
+        if (spaceHeld) {
+          spaceHeld = false;
+          releaseHeldPads();
+        }
+      });
       window.addEventListener("keydown", (e) => {
+        if (e.code === "Space" && document.activeElement?.tagName !== "INPUT") {
+          e.preventDefault();
+          if (!e.repeat) spaceHeld = true;
+          return;
+        }
         if (e.key === "Shift" && !e.repeat) { btnAction(152, 1); shiftBtn.classList.add("held"); return; }
         if (e.repeat) return;
         const note = KEY_NOTES[e.key.toLowerCase()];
@@ -802,6 +834,7 @@
         }
       });
       window.addEventListener("keyup", (e) => {
+        if (e.code === "Space") { spaceHeld = false; releaseHeldPads(); return; }
         if (e.key === "Shift") { shiftBtn.classList.remove("held"); if (!shiftLatched) btnAction(152, 0); return; }
         const note = KEY_NOTES[e.key.toLowerCase()];
         if (note !== undefined) {

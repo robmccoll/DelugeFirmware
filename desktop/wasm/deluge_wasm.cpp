@@ -104,6 +104,7 @@ DELUGE_WASM_EXPORT void deluge_init(void) {
 	auto& synth = hostSynth();
 	auto& clip = hostSynthClip();
 
+	playbackHandler.midiOutClockEnabled = false;
 	currentPlaybackMode = &session;
 	currentSong = &song;
 	song.paramManager.setupUnpatched();
@@ -141,6 +142,7 @@ DELUGE_WASM_EXPORT void deluge_init(void) {
 	uiNeedsRendering(&instrumentClipView);
 	doAnyPendingUIRendering();
 	seg.setText("DLGE");
+	PadLEDs::flashCursor = FLASH_CURSOR_SLOW;
 	PadLEDs::sendOutMainPadColours();
 
 	g_total_samples = 0;
@@ -173,6 +175,14 @@ DELUGE_WASM_EXPORT void deluge_pad_action(int32_t x, int32_t y, int32_t velocity
 
 DELUGE_WASM_EXPORT void deluge_button_action(int32_t button_id, int32_t on) {
 	if (!g_initialized || button_id < 0) {
+		return;
+	}
+	// Guard LOAD against the unported LoadSongUI::opened() busy-loop in WASM.
+	if (button_id == 159) {
+		if (on == 0 && display) {
+			display->displayPopup(deluge_sd_exists("/") ? "SONG" : "CARD");
+		}
+		doAnyPendingUIRendering();
 		return;
 	}
 	Buttons::buttonAction(static_cast<deluge::hid::Button>(button_id), on != 0, false);
@@ -239,6 +249,9 @@ DELUGE_WASM_EXPORT int32_t deluge_sd_exists(const char* path) {
 DELUGE_WASM_EXPORT void deluge_render_pads(void) {
 	if (!g_initialized) {
 		return;
+	}
+	if (UI* ui = getCurrentUI()) {
+		ui->graphicsRoutine();
 	}
 	doAnyPendingUIRendering();
 	PadLEDs::sendOutMainPadColours();
