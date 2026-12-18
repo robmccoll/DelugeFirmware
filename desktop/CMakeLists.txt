@@ -23,11 +23,13 @@ target_include_directories(deluge_headless PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/NE10/inc
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/OSLikeStuff
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/deluge/version
+    ${CMAKE_CURRENT_SOURCE_DIR}/../build/src/deluge/version
     ${SIMDE_INCLUDE_DIR}
     ${ARGON_INCLUDE_DIR}
 )
 
 target_compile_options(deluge_headless PRIVATE
+    -DUSE_TASK_MANAGER=1
     -include ${CMAKE_CURRENT_SOURCE_DIR}/platform/desktop_compat.h
 )
 
