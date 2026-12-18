@@ -426,9 +426,19 @@ inline void processGlitch(int32_t* interleavedLR, int32_t numFrames, float* ring
 			st.writePos = (st.writePos + 1) % ringSize;
 		}
 		if (st.env > 0.0001f) {
-			const float gL = readAt(ringL, st.playPos);
-			const float gR = readAt(ringR, st.playPos);
 			const float fLen = static_cast<float>(sliceLen);
+			// Short 32-sample (~0.7 ms) edge taper eliminates hard slice-loop wrap clicks
+			const float kEdge = std::min(32.0f, fLen * 0.125f);
+			float loopWin = 1.0f;
+			if (st.playPos < kEdge) {
+				loopWin = st.playPos / kEdge;
+			}
+			else if (st.playPos > fLen - kEdge) {
+				loopWin = (fLen - st.playPos) / kEdge;
+			}
+			loopWin = std::clamp(loopWin, 0.0f, 1.0f);
+			const float gL = readAt(ringL, st.playPos) * loopWin;
+			const float gR = readAt(ringR, st.playPos) * loopWin;
 
 			if (mode == 0) {
 				st.playPos += 1.0f;
