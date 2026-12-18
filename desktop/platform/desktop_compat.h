@@ -8,3 +8,8 @@
 
 // Satisfy legacy bare min() in dx/env.cpp under libc++
 using std::min;
+
+// src/lib/printf.h aliases snprintf to snprintf_ for bare-metal firmware.
+#ifndef snprintf_
+#define snprintf_ snprintf
+#endif
