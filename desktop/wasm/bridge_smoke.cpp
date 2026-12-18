@@ -25,6 +25,7 @@ static void check(bool cond, const char* label) {
 }
 
 int main() {
+	std::setvbuf(stdout, nullptr, _IONBF, 0);
 	deluge_init();
 	deluge_step(441);
 
@@ -69,6 +70,20 @@ int main() {
 	std::printf("after gold0 CW x8: gkUpd=%u->%u arc=[%u %u %u %u] 7seg=\"%s\"\n", gkBefore,
 	            deluge_get_gold_knob_updates(), gk[0], gk[1], gk[2], gk[3], deluge_get_seven_seg_text());
 	check(deluge_get_gold_knob_updates() > gkBefore, "deluge_mod_encoder(0, 4) updated gold knob LED arcs");
+
+	// Render real stereo audio frames through AudioEngine::routine()
+	float audioBuf[256 * 2]{};
+	uint32_t timerBeforeAudio = deluge_get_audio_sample_timer();
+	int32_t gotFrames = deluge_render_audio(audioBuf, 256);
+	float peakL = 0.0f, peakR = 0.0f;
+	deluge_get_audio_peak(&peakL, &peakR);
+	uint32_t timerAfterAudio = deluge_get_audio_sample_timer();
+	std::printf("after render_audio(256): got=%d timer=%u->%u peak=(%.6f, %.6f)\n",
+	            gotFrames, timerBeforeAudio, timerAfterAudio, peakL, peakR);
+	check(gotFrames == 256, "deluge_render_audio(256) returned 256 stereo frames");
+	check(timerAfterAudio > timerBeforeAudio, "deluge_render_audio() advanced AudioEngine::audioSampleTimer");
+	check(peakL >= 0.0f && peakL <= 1.0f && peakR >= 0.0f && peakR <= 1.0f,
+	      "deluge_render_audio() produced bounded normalized float32 stereo output");
 
 	// Verify packed pad RGB pointer returns 18*8*3 readable bytes
 	deluge_render_pads();

@@ -23,13 +23,24 @@
 
 #include <array>
 #include <cstdint>
+#include <cstdio>
+#ifdef printf
+#undef printf
+#endif
 #include <cstring>
 
 deluge::hid::Display* display = nullptr;
 
 namespace deluge::desktop {
 void setHostSystemTimeMs(uint32_t ms);
+int32_t* virtualTxBufferStart();
+size_t virtualTxReadFrame();
+void setVirtualTxReadFrame(size_t frame);
+void advanceVirtualTxReadFrame(size_t frames);
 } // namespace deluge::desktop
+
+static float g_last_peak_l = 0.0f;
+static float g_last_peak_r = 0.0f;
 
 namespace {
 
@@ -79,11 +90,14 @@ DELUGE_WASM_EXPORT void deluge_init(void) {
 	auto& clip = hostSynthClip();
 
 	currentSong = &song;
+	song.paramManager.setupUnpatched();
+	GlobalEffectable::initParams(&song.paramManager);
 	clip.output = &synth;
 	clip.paramManager.setupWithPatching();
 	synth.setupAsDefaultSynth(&clip.paramManager);
 	song.setCurrentClip(&clip);
 
+	AudioEngine::init();
 	AudioEngine::ensureSendBusFXInit();
 	setRootUILowLevel(&instrumentClipView);
 
@@ -147,6 +161,56 @@ DELUGE_WASM_EXPORT void deluge_render_pads(void) {
 		return;
 	}
 	PadLEDs::sendOutMainPadColours();
+}
+
+DELUGE_WASM_EXPORT int32_t deluge_render_audio(float* out_interleaved_lr, int32_t frames) {
+	if (!g_initialized || out_interleaved_lr == nullptr || frames <= 0) {
+		return 0;
+	}
+	constexpr int32_t kMaxChunk = 32;
+	constexpr float kInvQ31 = 1.0f / 2147483648.0f;
+	int32_t* txBuf = deluge::desktop::virtualTxBufferStart();
+	int32_t rendered = 0;
+	float peakL = 0.0f;
+	float peakR = 0.0f;
+
+	while (rendered < frames) {
+		int32_t chunk = frames - rendered;
+		if (chunk > kMaxChunk) {
+			chunk = kMaxChunk;
+		}
+		const size_t startFrame = deluge::desktop::virtualTxReadFrame();
+		deluge::desktop::advanceVirtualTxReadFrame(static_cast<size_t>(chunk));
+
+		AudioEngine::routine();
+
+		for (int32_t i = 0; i < chunk; ++i) {
+			const size_t rf = (startFrame + static_cast<size_t>(i)) % SSI_TX_BUFFER_NUM_SAMPLES;
+			const float l = static_cast<float>(txBuf[rf * NUM_MONO_OUTPUT_CHANNELS + 0]) * kInvQ31;
+			const float r = static_cast<float>(txBuf[rf * NUM_MONO_OUTPUT_CHANNELS + 1]) * kInvQ31;
+			out_interleaved_lr[(rendered + i) * 2 + 0] = l;
+			out_interleaved_lr[(rendered + i) * 2 + 1] = r;
+			const float al = l < 0.0f ? -l : l;
+			const float ar = r < 0.0f ? -r : r;
+			if (al > peakL) peakL = al;
+			if (ar > peakR) peakR = ar;
+		}
+
+		rendered += chunk;
+		g_total_samples += static_cast<uint64_t>(chunk);
+		uint32_t ms = static_cast<uint32_t>((g_total_samples * 1000ull) / 44100ull);
+		deluge::desktop::setHostSystemTimeMs(ms);
+	}
+
+	g_last_peak_l = peakL;
+	g_last_peak_r = peakR;
+	uiTimerManager.routine();
+	return rendered;
+}
+
+DELUGE_WASM_EXPORT void deluge_get_audio_peak(float* out_l, float* out_r) {
+	if (out_l) *out_l = g_last_peak_l;
+	if (out_r) *out_r = g_last_peak_r;
 }
 
 DELUGE_WASM_EXPORT const uint8_t* deluge_get_pads_rgb(void) {

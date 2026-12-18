@@ -111,12 +111,25 @@ bool uartGetChar(int32_t, char*) { return false; }
 bool uartGetCharWithTiming(int32_t, char*, uint32_t*) { return false; }
 int32_t uartGetTxBufferFullnessByItem(int32_t) { return 0; }
 int32_t uartGetTxBufferSpace(int32_t) { return 4096; }
-void* getRxBufferCurrentPlace(int32_t) { return nullptr; }
-void* getRxBufferEnd(int32_t) { return nullptr; }
-void* getRxBufferStart(int32_t) { return nullptr; }
-void* getTxBufferCurrentPlace(int32_t) { return nullptr; }
-void* getTxBufferEnd(int32_t) { return nullptr; }
-void* getTxBufferStart(int32_t) { return nullptr; }
+alignas(64) static int32_t g_virtual_ssi_tx[SSI_TX_BUFFER_NUM_SAMPLES * NUM_MONO_OUTPUT_CHANNELS]{};
+alignas(64) static int32_t g_virtual_ssi_rx[SSI_RX_BUFFER_NUM_SAMPLES * NUM_MONO_INPUT_CHANNELS]{};
+static size_t g_virtual_tx_read_frame = 0;
+static size_t g_virtual_rx_write_frame = 0;
+
+void* getRxBufferCurrentPlace(int32_t) {
+	return &g_virtual_ssi_rx[g_virtual_rx_write_frame * NUM_MONO_INPUT_CHANNELS];
+}
+void* getRxBufferEnd(int32_t) {
+	return &g_virtual_ssi_rx[SSI_RX_BUFFER_NUM_SAMPLES * NUM_MONO_INPUT_CHANNELS];
+}
+void* getRxBufferStart(int32_t) { return &g_virtual_ssi_rx[0]; }
+void* getTxBufferCurrentPlace(int32_t) {
+	return &g_virtual_ssi_tx[g_virtual_tx_read_frame * NUM_MONO_OUTPUT_CHANNELS];
+}
+void* getTxBufferEnd(int32_t) {
+	return &g_virtual_ssi_tx[SSI_TX_BUFFER_NUM_SAMPLES * NUM_MONO_OUTPUT_CHANNELS];
+}
+void* getTxBufferStart(int32_t) { return &g_virtual_ssi_tx[0]; }
 void uartPrint(char const*) {}
 void uartPrintln(char const*) {}
 void uartPrintNumber(int32_t) {}
@@ -183,6 +196,13 @@ namespace deluge::desktop {
 void setHostSystemTimeMs(uint32_t ms) { g_host_system_time = static_cast<double>(ms) * 0.001; }
 void* virtualSdramBase() { return g_virtual_sdram; }
 size_t virtualSdramSize() { return sizeof(g_virtual_sdram); }
+int32_t* virtualTxBufferStart() { return g_virtual_ssi_tx; }
+size_t virtualTxReadFrame() { return g_virtual_tx_read_frame; }
+void setVirtualTxReadFrame(size_t frame) { g_virtual_tx_read_frame = frame % SSI_TX_BUFFER_NUM_SAMPLES; }
+void advanceVirtualTxReadFrame(size_t frames) {
+	g_virtual_tx_read_frame = (g_virtual_tx_read_frame + frames) % SSI_TX_BUFFER_NUM_SAMPLES;
+	g_virtual_rx_write_frame = (g_virtual_rx_write_frame + frames) % SSI_RX_BUFFER_NUM_SAMPLES;
+}
 } // namespace deluge::desktop
 
 extern "C" int putchar(int);
@@ -240,3 +260,9 @@ GeneralMemoryAllocator::GeneralMemoryAllocator() : lock(false) {
 	regions[MEMORY_REGION_INTERNAL_SMALL].minAlign_ = 16;
 	regions[MEMORY_REGION_INTERNAL_SMALL].pivot_ = 64;
 }
+
+// Host stack guard is managed by OS/WASM runtime rather than RZ/A1 program_stack_start.
+void GeneralMemoryAllocator::checkStack(char const*) {}
+
+// Hardware timer MMIO for MIDI gate out ISR is a no-op on desktop/WASM.
+namespace AudioEngine { void scheduleMidiGateOutISR(uint32_t) {} }

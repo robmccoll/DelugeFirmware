@@ -40,6 +40,11 @@ DELUGE_WASM_EXPORT void deluge_mod_encoder(int32_t index, int32_t edges);
 // Trigger an immediate pad RGB flush into VirtualPICState.
 DELUGE_WASM_EXPORT void deluge_render_pads(void);
 
+// Render `frames` interleaved stereo float32 samples (L, R, L, R...) through AudioEngine::routine().
+// Returns number of frames rendered (always `frames` when initialized).
+DELUGE_WASM_EXPORT int32_t deluge_render_audio(float* out_interleaved_lr, int32_t frames);
+DELUGE_WASM_EXPORT void deluge_get_audio_peak(float* out_l, float* out_r);
+
 // State snapshot getters (pointers remain valid across calls, zero heap allocs).
 // RGB buffer layout: [y * DELUGE_TOTAL_COLS + x] * 3 => (r, g, b).
 DELUGE_WASM_EXPORT const uint8_t* deluge_get_pads_rgb(void);
