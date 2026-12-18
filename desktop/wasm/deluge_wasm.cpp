@@ -18,6 +18,10 @@
 #include "hid/matrix/matrix_driver.h"
 #include "model/clip/instrument_clip.h"
 #include "model/song/song.h"
+#include "model/note/note.h"
+#include "playback/mode/session.h"
+#include "playback/playback_handler.h"
+#include "storage/flash_storage.h"
 #include "model/model_stack.h"
 #include "modulation/patch/patch_cable_set.h"
 void functionsInit();
@@ -90,6 +94,7 @@ DELUGE_WASM_EXPORT void deluge_init(void) {
 	auto& vpic = deluge::desktop::virtualPIC();
 	vpic.reset();
 	functionsInit();
+	FlashStorage::defaultVelocity = 64;
 	AudioEngine::init();
 
 	auto& seg = hostSevenSeg();
@@ -99,6 +104,7 @@ DELUGE_WASM_EXPORT void deluge_init(void) {
 	auto& synth = hostSynth();
 	auto& clip = hostSynthClip();
 
+	currentPlaybackMode = &session;
 	currentSong = &song;
 	song.paramManager.setupUnpatched();
 	GlobalEffectable::initParams(&song.paramManager);
@@ -109,8 +115,11 @@ DELUGE_WASM_EXPORT void deluge_init(void) {
 	clip.yScroll = clip.getYVisualFromYNote(60, &song);
 	clip.paramManager.setupWithPatching();
 	Sound::initParams(&clip.paramManager);
+	synth.defaultVelocity = 64;
 	synth.setupAsDefaultSynth(&clip.paramManager);
 	song.addOutput(&synth);
+	clip.activeIfNoSolo = true;
+	song.sessionClips.insertClipAtIndex(&clip, 0);
 	song.setCurrentClip(&clip);
 	char initMsMem[MODEL_STACK_MAX_SIZE];
 	ModelStackWithTimelineCounter* msClip = setupModelStackWithSong(initMsMem, &song)->addTimelineCounter(&clip);
@@ -175,6 +184,30 @@ DELUGE_WASM_EXPORT void deluge_select_encoder(int32_t delta) {
 		return;
 	}
 	deluge::hid::encoders::select.restore(delta);
+	deluge::hid::encoders::interpretEncoders(false);
+	doAnyPendingUIRendering();
+}
+
+DELUGE_WASM_EXPORT void deluge_encoder(int32_t which, int32_t delta) {
+	if (!g_initialized || delta == 0) {
+		return;
+	}
+	switch (which) {
+	case 0:
+		deluge::hid::encoders::scrollX.restore(delta);
+		break;
+	case 1:
+		deluge::hid::encoders::scrollY.restore(delta);
+		break;
+	case 2:
+		deluge::hid::encoders::tempo.restore(delta);
+		break;
+	case 3:
+		deluge::hid::encoders::select.restore(delta);
+		break;
+	default:
+		return;
+	}
 	deluge::hid::encoders::interpretEncoders(false);
 	doAnyPendingUIRendering();
 }

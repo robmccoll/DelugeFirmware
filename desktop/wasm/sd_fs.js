@@ -17,6 +17,9 @@
   let activeHandle = null;
   let activeSource = "none";
   let cancelRequested = false;
+  const handleIndex = new Map();
+  const SKIP_BINARY_EXTS = /\.(wav|aif|aiff|mp3|flac|ogg|bin|img|zip|tar|gz)$/i;
+  const SKIP_HEAVY_DIRS = new Set(["SAMPLES", "BACKUPS", "ARCHIVE", "TMP", "TEMP"]);
 
   const IGNORED_NAMES = new Set([
     ".DS_Store",
@@ -86,7 +89,7 @@
       const childPath = targetPath + "/" + name;
       if (entry.kind === "directory") {
         // Optional fast-skip for huge SAMPLES folder in metadata-only mode
-        if (opts.skipSamples && name.toUpperCase() === "SAMPLES" && targetPath === SD_MOUNT) {
+        if (opts.skipSamples && SKIP_HEAVY_DIRS.has(name.toUpperCase()) && targetPath === SD_MOUNT) {
           ensureMemfsDir(FS, childPath);
           stats.dirs++;
           stats.skippedDirs++;
@@ -95,6 +98,11 @@
         stats.dirs++;
         await importHandleRecursive(FS, entry, childPath, stats, opts);
       } else if (entry.kind === "file") {
+        handleIndex.set(childPath, entry);
+        if (opts.skipSamples && SKIP_BINARY_EXTS.test(name)) {
+          stats.skipped++;
+          continue;
+        }
         try {
           const file = await entry.getFile();
           const size = file.size || 0;
@@ -224,6 +232,20 @@
       const stats = { seen: 0, files: 0, dirs: 0, bytes: 0 };
       await exportMemfsRecursive(Module.FS, SD_MOUNT, activeHandle, stats, opts);
       return { ...stats, source: activeSource, name: activeHandle.name || activeSource };
+    },
+
+    getIndexedCount: () => handleIndex.size,
+
+    async hydrateFile(Module, path) {
+      const full = path.startsWith(SD_MOUNT) ? path : SD_MOUNT + "/" + path.replace(/^\/+/, "");
+      const handle = handleIndex.get(full);
+      if (!handle) return false;
+      const file = await handle.getFile();
+      const data = new Uint8Array(await file.arrayBuffer());
+      const parent = full.slice(0, full.lastIndexOf("/"));
+      ensureMemfsDir(Module.FS, parent);
+      Module.FS.writeFile(full, data);
+      return true;
     },
   };
 })(window);

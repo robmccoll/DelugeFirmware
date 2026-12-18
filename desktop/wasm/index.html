@@ -681,6 +681,7 @@
       const padAction = Module._deluge_pad_action;
       const btnAction = Module._deluge_button_action;
       const selEnc = Module._deluge_select_encoder;
+      const encRot = Module._deluge_encoder;
       const modEnc = Module._deluge_mod_encoder;
       const renderPads = Module._deluge_render_pads;
       const getLedState = Module._deluge_get_led_state;
@@ -760,11 +761,11 @@
           el.setPointerCapture(e.pointerId);
         });
         el.addEventListener("pointermove", (e) => {
-          if (!dragging || !onDelta) return;
+          if (!dragging) return;
           const dy = lastY - e.clientY;
           if (Math.abs(dy) >= 6) {
             moved = true;
-            onDelta(dy > 0 ? 1 : -1);
+            if (onDelta) onDelta(dy > 0 ? 1 : -1);
             lastY = e.clientY;
           }
         });
@@ -780,9 +781,9 @@
       bindEncoder(document.getElementById("knob0"), (d) => modEnc(0, d * 4), 162);
       bindEncoder(document.getElementById("knob1"), (d) => modEnc(1, d * 4), 171);
       bindEncoder(document.getElementById("selectEnc"), (d) => selEnc(d), 175);
-      bindEncoder(document.getElementById("xEnc"), null, 153);
-      bindEncoder(document.getElementById("yEnc"), null, 144);
-      bindEncoder(document.getElementById("tempoEnc"), null, 157);
+      bindEncoder(document.getElementById("xEnc"), (d) => encRot(0, d), 153);
+      bindEncoder(document.getElementById("yEnc"), (d) => encRot(1, d), 144);
+      bindEncoder(document.getElementById("tempoEnc"), (d) => encRot(2, d), 157);
 
       // Hold C4 button + keyboard synth + keyboard Shift
       noteBtn.addEventListener("pointerdown", (e) => { e.preventDefault(); noteOn(60, 100); });

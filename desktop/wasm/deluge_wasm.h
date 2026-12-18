@@ -35,6 +35,8 @@ DELUGE_WASM_EXPORT void deluge_step(int32_t samples);
 DELUGE_WASM_EXPORT void deluge_pad_action(int32_t x, int32_t y, int32_t velocity);
 DELUGE_WASM_EXPORT void deluge_button_action(int32_t button_id, int32_t on);
 DELUGE_WASM_EXPORT void deluge_select_encoder(int32_t delta);
+// Rotate a detented black encoder (0=scrollX, 1=scrollY, 2=tempo, 3=select).
+DELUGE_WASM_EXPORT void deluge_encoder(int32_t which, int32_t delta);
 DELUGE_WASM_EXPORT void deluge_mod_encoder(int32_t index, int32_t edges);
 
 // Trigger an immediate pad RGB flush into VirtualPICState.
