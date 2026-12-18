@@ -88,68 +88,73 @@ void auditOsc(const char* name, RenderFn fn) {
 	for (int32_t morph : {0, 50}) {
 		std::vector<int32_t> buf(kN, 0);
 		uint32_t inc = static_cast<uint32_t>((220.0 / kSampleRate) * 4294967296.0);
-		fn(buf.data(), kN, amp, inc, 25, morph);
+		fn(buf.data(), kN, amp, inc, 25, morph, inc * static_cast<uint32_t>(kN));
 		writeF32(std::string("osc_") + name + "_220_m" + std::to_string(morph), int32ToFloat(buf, 2147483648.0));
 	}
 	// 2. 3520 Hz high note (aliasing check)
 	{
 		std::vector<int32_t> buf(kN, 0);
 		uint32_t inc = static_cast<uint32_t>((3520.0 / kSampleRate) * 4294967296.0);
-		fn(buf.data(), kN, amp, inc, 25, 37);
+		fn(buf.data(), kN, amp, inc, 25, 37, inc * static_cast<uint32_t>(kN));
 		writeF32(std::string("osc_") + name + "_3520_m37", int32ToFloat(buf, 2147483648.0));
 	}
-	// 3. Live 0->50 morph ramp in 128-frame blocks at 220 Hz (zipper noise check)
+	// 3. Live 0->50 morph ramp in 128-frame blocks at 220 Hz (zipper noise check, phase continuous)
 	{
 		constexpr int32_t kBlocks = 128; // 16384 frames
 		std::vector<int32_t> buf(kBlocks * kBlockFrames, 0);
 		uint32_t inc = static_cast<uint32_t>((220.0 / kSampleRate) * 4294967296.0);
+		uint32_t phase = 0;
 		for (int32_t b = 0; b < kBlocks; ++b) {
+			phase += inc * static_cast<uint32_t>(kBlockFrames);
 			int32_t morph = (b * 50) / (kBlocks - 1);
-			fn(buf.data() + b * kBlockFrames, kBlockFrames, amp, inc, 25, morph);
+			fn(buf.data() + b * kBlockFrames, kBlockFrames, amp, inc, 25, morph, phase);
 		}
 		writeF32(std::string("osc_") + name + "_ramp", int32ToFloat(buf, 2147483648.0));
 	}
 }
 
 void auditAllOscillators() {
-	auditOsc("KarplusStrong", [](int32_t* out, int32_t n, int32_t amp, uint32_t inc, int32_t pw, int32_t m) {
+	auditOsc("KarplusStrong", [](int32_t* out, int32_t n, int32_t amp, uint32_t inc, int32_t pw, int32_t m, uint32_t endPhase) {
+		(void)endPhase;
 		deluge::dsp::KarplusState st{};
 		st.excite(100, 12345u);
 		deluge::dsp::renderKarplusStrong(&st, amp, out, n, inc, uiPulseWidthToHybrid(pw), uiWaveIndexToHybrid(m), true,
 		                                 0);
 	});
-	auditOsc("SuperSaw", [](int32_t* out, int32_t n, int32_t amp, uint32_t inc, int32_t pw, int32_t m) {
-		uint32_t p = 0, extra[6]{};
+	auditOsc("SuperSaw", [](int32_t* out, int32_t n, int32_t amp, uint32_t inc, int32_t pw, int32_t m, uint32_t endPhase) {
+		uint32_t p = endPhase, extra[6]{};
 		deluge::dsp::renderSuperSaw(extra, &p, amp, out, n, inc, uiPulseWidthToHybrid(pw), uiWaveIndexToHybrid(m), true,
 		                            0);
 	});
-	auditOsc("MorphOsc", [](int32_t* out, int32_t n, int32_t amp, uint32_t inc, int32_t pw, int32_t m) {
-		uint32_t p = 0;
+	auditOsc("MorphOsc", [](int32_t* out, int32_t n, int32_t amp, uint32_t inc, int32_t pw, int32_t m, uint32_t endPhase) {
+		uint32_t p = endPhase;
 		deluge::dsp::renderMorphOsc(&p, amp, out, n, inc, uiPulseWidthToHybrid(pw), uiWaveIndexToHybrid(m), true, 0);
 	});
-	auditOsc("FormantOsc", [](int32_t* out, int32_t n, int32_t amp, uint32_t inc, int32_t pw, int32_t m) {
-		uint32_t p = 0;
+	auditOsc("FormantOsc", [](int32_t* out, int32_t n, int32_t amp, uint32_t inc, int32_t pw, int32_t m, uint32_t endPhase) {
+		uint32_t p = endPhase;
 		deluge::dsp::renderFormantOsc(&p, amp, out, n, inc, uiPulseWidthToHybrid(pw), uiWaveIndexToHybrid(m), true, 0);
 	});
-	auditOsc("AdditiveOsc", [](int32_t* out, int32_t n, int32_t amp, uint32_t inc, int32_t pw, int32_t m) {
-		uint32_t p = 0;
+	auditOsc("AdditiveOsc", [](int32_t* out, int32_t n, int32_t amp, uint32_t inc, int32_t pw, int32_t m, uint32_t endPhase) {
+		uint32_t p = endPhase;
 		deluge::dsp::renderAdditiveOsc(&p, amp, out, n, inc, uiPulseWidthToHybrid(pw), uiWaveIndexToHybrid(m), true, 0);
 	});
-	auditOsc("PhaseDistortion", [](int32_t* out, int32_t n, int32_t amp, uint32_t inc, int32_t pw, int32_t m) {
-		uint32_t p = 0;
+	auditOsc("PhaseDistortion", [](int32_t* out, int32_t n, int32_t amp, uint32_t inc, int32_t pw, int32_t m, uint32_t endPhase) {
+		uint32_t p = endPhase;
 		deluge::dsp::renderPhaseDistortion(&p, amp, out, n, inc, uiPulseWidthToHybrid(pw), uiWaveIndexToHybrid(m),
 		                                   true, 0);
 	});
-	auditOsc("Wavefolder", [](int32_t* out, int32_t n, int32_t amp, uint32_t inc, int32_t pw, int32_t m) {
-		uint32_t p = 0;
+	auditOsc("Wavefolder", [](int32_t* out, int32_t n, int32_t amp, uint32_t inc, int32_t pw, int32_t m, uint32_t endPhase) {
+		uint32_t p = endPhase;
 		deluge::dsp::renderWavefolder(&p, amp, out, n, inc, uiPulseWidthToHybrid(pw), uiWaveIndexToHybrid(m), true, 0);
 	});
-	auditOsc("ModalOsc", [](int32_t* out, int32_t n, int32_t amp, uint32_t inc, int32_t pw, int32_t m) {
+	auditOsc("ModalOsc", [](int32_t* out, int32_t n, int32_t amp, uint32_t inc, int32_t pw, int32_t m, uint32_t endPhase) {
+		(void)endPhase;
 		deluge::dsp::ModalState st{};
 		st.excite(100, 12345u);
 		deluge::dsp::renderModalOsc(&st, amp, out, n, inc, uiPulseWidthToHybrid(pw), uiWaveIndexToHybrid(m), true, 0);
 	});
-	auditOsc("GranularOsc", [](int32_t* out, int32_t n, int32_t amp, uint32_t inc, int32_t pw, int32_t m) {
+	auditOsc("GranularOsc", [](int32_t* out, int32_t n, int32_t amp, uint32_t inc, int32_t pw, int32_t m, uint32_t endPhase) {
+		(void)endPhase;
 		deluge::dsp::GranularState st{};
 		st.init(100, 12345u);
 		deluge::dsp::renderGranularOsc(&st, amp, out, n, inc, uiPulseWidthToHybrid(pw), uiWaveIndexToHybrid(m), true, 0);
