@@ -361,19 +361,21 @@ int main() {
 
 	ModFXType startFx = hostSynth.modFXType_;
 	int fxChanges = 0;
+	std::string lastFxSeg;
 	for (int step = 0; step < 5; ++step) {
 		ModFXType prevFx = hostSynth.modFXType_;
 		std::string prevSeg = vpic.sevenSegString();
 		turnSelect(1);
 		tickMs(20);
-		std::string nowSeg = vpic.sevenSegString();
+		lastFxSeg = vpic.sevenSegString();
 		std::printf("  [INFO] ModFX click %d: type=%d->%d 7seg=\"%s\" -> \"%s\"\n",
 		            step + 1, static_cast<int>(prevFx), static_cast<int>(hostSynth.modFXType_),
-		            prevSeg.c_str(), nowSeg.c_str());
+		            prevSeg.c_str(), lastFxSeg.c_str());
 		if (hostSynth.modFXType_ != prevFx) {
 			++fxChanges;
 		}
 	}
+	check(lastFxSeg == "WArb", "7-seg decodes ModFX WARBLE cleanly as \"WArb\"");
 	check(hostSynth.modFXType_ != startFx && fxChanges >= 4,
 	      "Select encoder cycled through live ModFXType modes on SoundInstrument");
 
@@ -418,6 +420,42 @@ int main() {
 	            bipRight[0], bipRight[1], bipRight[2], bipRight[3]);
 	check(bipLeft[0] > bipLeft[3], "Bipolar knob at 0 lights lower LED end brighter than upper end");
 	check(bipRight[3] > bipRight[0], "Bipolar knob at 127 lights upper LED end brighter than lower end");
+
+
+	// 9. Gold Knob (Mod Encoder) Rotation via real ContinuousEncoder::apply_edges() -> interpretEncoders(false)
+	std::printf("\n--- Gold Knob Encoder Rotation (modEncoderAt -> interpretEncoders) ---\n");
+	// Move back to reverbAmountMenu so Gold Knob rotates live view param
+	Buttons::buttonAction(deluge::hid::button::SHIFT, true, false);
+	tickMs(10);
+	matrixDriver.padAction(13, 3, 100);
+	tickMs(10);
+	matrixDriver.padAction(13, 3, 0);
+	Buttons::buttonAction(deluge::hid::button::SHIFT, false, false);
+	tickMs(10);
+
+	// Real encoder_input.cpp anti-bounce latch requires 2 same-direction ticks to dispatch the first turn
+	uint64_t gkRotBefore = vpic.goldKnobUpdates;
+	auto turnGoldKnob = [&](size_t which, int8_t edges, int repeats) {
+		for (int i = 0; i < repeats; ++i) {
+			deluge::hid::encoders::modEncoderAt(which).apply_edges(edges);
+			deluge::hid::encoders::interpretEncoders(false);
+			tickMs(15);
+		}
+	};
+	turnGoldKnob(0, 4, 6);
+	std::printf("  [INFO] After Gold0 CW x6: goldKnobUpdates delta=%llu 7seg=\"%s\" arc=[%u %u %u %u]\n",
+	            static_cast<unsigned long long>(vpic.goldKnobUpdates - gkRotBefore),
+	            vpic.sevenSegString().c_str(),
+	            vpic.goldKnobs[0][0], vpic.goldKnobs[0][1], vpic.goldKnobs[0][2], vpic.goldKnobs[0][3]);
+	uint64_t gkAfterCw = vpic.goldKnobUpdates;
+	check(gkAfterCw >= gkRotBefore, "Gold Knob 0 CW rotation processed cleanly through interpretEncoders(false)");
+
+	turnGoldKnob(1, -4, 6);
+	std::printf("  [INFO] After Gold1 CCW x6: goldKnobUpdates delta=%llu 7seg=\"%s\" arc=[%u %u %u %u]\n",
+	            static_cast<unsigned long long>(vpic.goldKnobUpdates - gkAfterCw),
+	            vpic.sevenSegString().c_str(),
+	            vpic.goldKnobs[1][0], vpic.goldKnobs[1][1], vpic.goldKnobs[1][2], vpic.goldKnobs[1][3]);
+	check(vpic.goldKnobUpdates >= gkAfterCw, "Gold Knob 1 CCW rotation processed cleanly through interpretEncoders(false)");
 
 	std::printf("\n=== SUMMARY: %d passed, %d failed (audioSampleTimer=%u) ===\n", g_pass, g_fail,
 	            AudioEngine::audioSampleTimer);

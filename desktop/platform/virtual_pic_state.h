@@ -80,6 +80,7 @@ struct VirtualPICState {
 		case 0x17: return 'h';
 		case 0x06: return 'I';
 		case 0x3C: return 'J';
+		case 0x57: return 'K';
 		case 0x0E: return 'L';
 		case 0x15: return 'n';
 		case 0x76: return 'N';
@@ -92,6 +93,7 @@ struct VirtualPICState {
 		case 0x3E: return 'U';
 		case 0x1C: return 'u';
 		case 0x27: return 'V';
+		case 0x5C: return 'W';
 		case 0x49: return 'X';
 		case 0x3B: return 'Y';
 		case 0x01: return '-';
