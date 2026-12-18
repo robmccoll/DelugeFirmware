@@ -56,7 +56,7 @@ struct DriftState {
 
 inline void processDrift(int32_t* interleavedLR, int32_t numFrames, float* ringL, float* ringR, int32_t ringSize,
                          DriftState& st, float offsetNorm, float depthNorm, float fbkNorm, float rateNorm) {
-	if (!interleavedLR || numFrames <= 0 || !ringL || !ringR || ringSize < 1024) return;
+	if (!interleavedLR || numFrames <= 0 || !ringL || !ringR || ringSize < 512) return;
 
 	const float width = clampF(offsetNorm, 0.0f, 1.0f);
 	const float depth = clampF(depthNorm, 0.0f, 1.0f);
@@ -134,7 +134,7 @@ struct BloomState {
 
 inline void processBloom(int32_t* interleavedLR, int32_t numFrames, float* ringL, float* ringR, int32_t ringSize,
                          BloomState& st, float offsetNorm, float depthNorm, float fbkNorm, float rateNorm) {
-	if (!interleavedLR || numFrames <= 0 || !ringL || !ringR || ringSize < 2048) return;
+	if (!interleavedLR || numFrames <= 0 || !ringL || !ringR || ringSize < 512) return;
 
 	const float duckAmt = clampF(offsetNorm, 0.0f, 1.0f);
 	const float wet = clampF(depthNorm, 0.0f, 1.0f);
