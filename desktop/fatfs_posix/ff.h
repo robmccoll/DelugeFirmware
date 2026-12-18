@@ -1,6 +1,8 @@
 // Minimal POSIX-backed FatFs shim for desktop headless Deluge builds.
 // Maps FatFs API calls onto a host root directory set via fatfs_posix_set_root().
 #pragma once
+#define FF_DEFINED 86606
+#define _FATFS 86606
 
 #include <cstdint>
 #include <cstdio>
