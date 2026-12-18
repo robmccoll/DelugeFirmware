@@ -1,27 +1,30 @@
-#include "fatfs_posix/ff.h"
 // Headless desktop Deluge runner (hardware-accurate 0..50 UI parameter paths):
 //   - Mounts a host directory as the emulated SD card via POSIX FatFs shim
 //   - Initializes a simulated 64 MB SDRAM pool
-//   - Runs REAL linked Deluge objects:
+//   - Links and runs REAL Deluge objects directly:
 //       * renderSuperSaw / renderWavefolder (dsp/oscillators/custom_oscillators.cpp)
 //       * SVFilter + LpLadderFilter (dsp/filter/svf.cpp, lpladder.cpp)
-//       * SendBusMatrix + 4 real bus FX (BLOOM, TREMOLO, OTT, WHAMMY)
+//       * SendBusMatrix + REAL ModFXProcessor (model/mod_controllable/ModFXProcessor.cpp)
 //   - Drives parameters using exact hardware 0..50 UI scaling & asserts round-trip fidelity
 //   - Writes stereo 16-bit WAV output through FatFs (f_open/f_write/f_close)
+#include "fatfs_posix/ff.h"
 #include "dsp/filter/lpladder.h"
 #include "dsp/filter/svf.h"
 #include "dsp/oscillators/custom_oscillators.h"
 #include "dsp/send_bus_matrix.h"
-#include "dsp/send_bus_ui.h"
+#include "model/mod_controllable/ModFXProcessor.h"
 #include "platform/rza1_stubs.h"
 
 #include <algorithm>
 #include <array>
-#include <cassert>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#ifdef printf
+#undef printf
+#endif
 #include <cstring>
+#include <span>
 
 namespace {
 
@@ -52,6 +55,19 @@ int32_t rawDepthToUi(int32_t raw) {
 	return std::clamp<int32_t>(
 	    static_cast<int32_t>(std::lround(std::clamp(static_cast<double>(raw) / 1052266988.0, 0.0, 1.0) * 50.0)), 0, 50);
 }
+int32_t uiRateToRaw(int32_t ui0to50) {
+	// Matches ModFX 1 unmodulated GLOBAL_MOD_FX_RATE 16-octave exponential curve centered at 121,739
+	const double octaves = (static_cast<double>(std::clamp(ui0to50, 0, 50)) / 50.0) * 16.0 - 8.0;
+	return static_cast<int32_t>(std::lround(121739.0 * std::exp2(octaves)));
+}
+int32_t rawRateToUi(int32_t raw) {
+	if (raw <= 475) {
+		return 0;
+	}
+	const double octaves = std::log2(static_cast<double>(raw) / 121739.0);
+	return std::clamp<int32_t>(static_cast<int32_t>(std::lround(std::clamp((octaves + 8.0) / 16.0, 0.0, 1.0) * 50.0)), 0,
+	                           50);
+}
 int32_t uiSignedToRaw(int32_t ui0to50) {
 	return static_cast<int32_t>((static_cast<int64_t>(std::clamp(ui0to50, 0, 50)) * 4294967295LL) / 50LL - 2147483648LL);
 }
@@ -60,11 +76,9 @@ int32_t rawSignedToUi(int32_t raw) {
 	return std::clamp<int32_t>(static_cast<int32_t>(std::lround(unit * 50.0)), 0, 50);
 }
 uint32_t uiPulseWidthToHybrid(int32_t ui0to50) {
-	// Matches LOCAL_OSC_A/B_PHASE_WIDTH after lshiftAndSaturate<1>: [0 .. 2^31-1]
 	return static_cast<uint32_t>((static_cast<uint64_t>(std::clamp(ui0to50, 0, 50)) * 2147483647ULL) / 50ULL);
 }
 int32_t uiWaveIndexToHybrid(int32_t ui0to50) {
-	// Matches signed hybrid range [-2^30 .. +2^30]
 	return static_cast<int32_t>(((static_cast<int64_t>(std::clamp(ui0to50, 0, 50)) - 25LL) * 1073741824LL) / 25LL);
 }
 
@@ -74,21 +88,42 @@ bool verifyUiRoundTrips() {
 			std::fprintf(stderr, "FAIL: Depth UI round-trip mismatch at %d\n", v);
 			return false;
 		}
+		if (rawRateToUi(uiRateToRaw(v)) != v) {
+			std::fprintf(stderr, "FAIL: Rate UI round-trip mismatch at %d\n", v);
+			return false;
+		}
 		if (rawSignedToUi(uiSignedToRaw(v)) != v) {
 			std::fprintf(stderr, "FAIL: Offset/Feedback UI round-trip mismatch at %d\n", v);
 			return false;
 		}
 	}
-	std::printf("Hardware 0..50 UI round-trip checks: Depth 51/51 OK, Offset/Feedback 51/51 OK\n");
+	std::printf("Hardware 0..50 UI round-trip checks: Depth 51/51 OK, Rate 51/51 OK, Offset/Feedback 51/51 OK\n");
 	return true;
 }
 
-deluge::dsp::sends::BusFXSlot g_busSlots[deluge::dsp::sends::kNumSendBuses]{};
+struct BusSlotConfig {
+	ModFXType type{ModFXType::NONE};
+	int32_t rate{121739};
+	int32_t depth{841813590};
+	int32_t offset{0};
+	int32_t feedback{0};
+};
 
-void processBus(int32_t busIdx, int32_t* interleavedLR, int32_t numFrames) {
-	if (busIdx >= 0 && busIdx < deluge::dsp::sends::kNumSendBuses) {
-		g_busSlots[busIdx].process(interleavedLR, numFrames);
+ModFXProcessor g_busFX[deluge::dsp::sends::kNumSendBuses]{};
+BusSlotConfig g_busCfg[deluge::dsp::sends::kNumSendBuses]{};
+
+void processBusRealModFX(int32_t busIdx, int32_t* interleavedLR, int32_t numFrames) {
+	if (busIdx < 0 || busIdx >= deluge::dsp::sends::kNumSendBuses || !interleavedLR || numFrames <= 0) {
+		return;
 	}
+	const auto& cfg = g_busCfg[busIdx];
+	if (cfg.type == ModFXType::NONE || cfg.type == ModFXType::GRAIN) {
+		return;
+	}
+	std::span<StereoSample> span{reinterpret_cast<StereoSample*>(interleavedLR), static_cast<size_t>(numFrames)};
+	int32_t dummyPostFXVolume = 1 << 30;
+	g_busFX[busIdx].processModFX(span, cfg.type, cfg.rate, cfg.depth, &dummyPostFXVolume, nullptr, true, cfg.offset,
+	                             cfg.feedback, true);
 }
 
 void listEmulatedDir(const char* path) {
@@ -122,7 +157,6 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 
-	// 1. Mount emulated SD root via POSIX FatFs shim
 	if (fatfs_posix_set_root(sdRoot) != FR_OK) {
 		std::fprintf(stderr, "ERROR: SD root directory not found: %s\n", sdRoot);
 		return 1;
@@ -132,7 +166,6 @@ int main(int argc, char** argv) {
 	std::printf("Mounted emulated SD root: %s\n", fatfs_posix_get_root());
 	listEmulatedDir("0:/");
 
-	// 2. Initialize simulated 64 MB SDRAM pool
 	deluge::desktop::SimulatedSdramPool sdram{};
 	if (!sdram.init()) {
 		std::fprintf(stderr, "ERROR: failed to allocate simulated SDRAM\n");
@@ -141,7 +174,6 @@ int main(int argc, char** argv) {
 	std::printf("Simulated SDRAM pool ready: %zu MB (sizeof(void*)=%zu)\n", sdram.capacity / (1024 * 1024),
 	            sizeof(void*));
 
-	// 3. Instantiate REAL Deluge oscillators, filters, and send buses
 	uint32_t superSawPhase = 0;
 	uint32_t superSawExtra[6]{};
 	uint32_t wavefoldPhase = 0;
@@ -149,17 +181,20 @@ int main(int argc, char** argv) {
 	deluge::dsp::filter::SVFilter svFilter{};
 	deluge::dsp::sends::SendBusMatrix matrix{};
 
-	// Configure send buses via 0..50 UI units converted to unit floats
-	const auto setBus = [](int idx, deluge::dsp::sends::BusFXKind k, int r, int d, int o, int f) {
-		g_busSlots[idx].params = {k, r / 50.0f, d / 50.0f, o / 50.0f, f / 50.0f};
-		g_busSlots[idx].resetState();
+	// Configure REAL ModFXProcessor send buses via exact 0..50 UI steps
+	const auto setBus = [](int idx, ModFXType t, int r, int d, int o, int f) {
+		g_busCfg[idx] = {t, uiRateToRaw(r), uiDepthToRaw(d), uiSignedToRaw(o), uiSignedToRaw(f)};
+		g_busFX[idx].resetMemory();
+		if (t == ModFXType::CHORUS || t == ModFXType::CHORUS_STEREO || t == ModFXType::FLANGER
+		    || t == ModFXType::WARBLE || t == ModFXType::DIMENSION) {
+			g_busFX[idx].setupBuffer();
+		}
 	};
-	setBus(0, deluge::dsp::sends::BusFXKind::BLOOM, 18, 40, 25, 28);
-	setBus(1, deluge::dsp::sends::BusFXKind::TREMOLO, 25, 42, 35, 22);
-	setBus(2, deluge::dsp::sends::BusFXKind::OTT, 12, 38, 25, 25);
-	setBus(3, deluge::dsp::sends::BusFXKind::WHAMMY, 8, 45, 48, 20);
+	setBus(0, ModFXType::BLOOM, 25, 40, 25, 28);
+	setBus(1, ModFXType::TREMOLO, 27, 42, 35, 22);
+	setBus(2, ModFXType::OTT, 22, 38, 25, 25);
+	setBus(3, ModFXType::WHAMMY, 18, 45, 48, 20);
 
-	// 4. Open output WAV through FatFs
 	FIL wavFile{};
 	if (f_open(&wavFile, outWav, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) {
 		std::fprintf(stderr, "ERROR: f_open(%s) failed\n", outWav);
@@ -189,22 +224,19 @@ int main(int argc, char** argv) {
 		std::fill(monoOscB.begin(), monoOscB.end(), 0);
 
 		const double tNorm = static_cast<double>(blk) / static_cast<double>(kNumBlocks);
-		// Sweep hardware 0..50 UI values over 2 seconds
-		const int32_t uiPw = static_cast<int32_t>(std::lround(5.0 + 40.0 * tNorm));        // 5 -> 45
-		const int32_t uiMorph = static_cast<int32_t>(std::lround(5.0 + 45.0 * tNorm));     // 5 -> 50
-		const int32_t uiCutoff = static_cast<int32_t>(std::lround(12.0 + 30.0 * tNorm));   // 12 -> 42
+		const int32_t uiPw = static_cast<int32_t>(std::lround(5.0 + 40.0 * tNorm));
+		const int32_t uiMorph = static_cast<int32_t>(std::lround(5.0 + 45.0 * tNorm));
+		const int32_t uiCutoff = static_cast<int32_t>(std::lround(12.0 + 30.0 * tNorm));
 		const int32_t uiRes = 24;
 
 		const double noteHz = (blk % 172 < 86) ? 110.0 : 164.8138;
 		const uint32_t phaseInc = static_cast<uint32_t>((noteHz / kSampleRate) * 4294967296.0);
 
-		// Render REAL SuperSaw + Wavefolder through hardware hybrid parameter scaling
 		deluge::dsp::renderSuperSaw(superSawExtra, &superSawPhase, 1 << 28, monoOscA.data(), kBlockFrames, phaseInc,
 		                            uiPulseWidthToHybrid(uiPw), uiWaveIndexToHybrid(uiMorph), true, 0);
 		deluge::dsp::renderWavefolder(&wavefoldPhase, 1 << 28, monoOscB.data(), kBlockFrames, phaseInc * 2,
 		                              uiPulseWidthToHybrid(uiPw), uiWaveIndexToHybrid(uiMorph), true, 0);
 
-		// Build stereo source (Osc A left, Osc B right)
 		for (int32_t i = 0; i < kBlockFrames; ++i) {
 			oscAPeak = std::max(oscAPeak, std::fabs(monoOscA[i] / 2147483648.0f));
 			oscBPeak = std::max(oscBPeak, std::fabs(monoOscB[i] / 2147483648.0f));
@@ -212,7 +244,6 @@ int main(int argc, char** argv) {
 			srcStereo[i * 2 + 1] = monoOscB[i];
 		}
 
-		// Configure and run REAL LpLadderFilter (stereo) on first half, SVFilter on second half
 		const int32_t freqQ31 = static_cast<int32_t>((static_cast<int64_t>(uiCutoff) * 900000000LL) / 50LL + 100000000LL);
 		const int32_t resQ31 = static_cast<int32_t>((static_cast<int64_t>(uiRes) * 1073741824LL) / 50LL);
 		if (blk < kNumBlocks / 2) {
@@ -233,7 +264,7 @@ int main(int argc, char** argv) {
 		std::copy(srcStereo.begin(), srcStereo.end(), master.begin());
 		const float sends[4]{0.55f, 0.35f, 0.30f, 0.20f};
 		matrix.addSourceAllBuses(srcStereo.data(), kBlockFrames, sends);
-		matrix.renderAndMixToMaster(master.data(), kBlockFrames, processBus);
+		matrix.renderAndMixToMaster(master.data(), kBlockFrames, processBusRealModFX);
 
 		for (int32_t i = 0; i < kBlockFrames * 2; ++i) {
 			float v = std::clamp(static_cast<float>(master[i]) / 2147483647.0f, -1.0f, 1.0f);
@@ -250,8 +281,12 @@ int main(int argc, char** argv) {
 	f_write(&wavFile, &hdr, sizeof(hdr), &bw);
 	f_close(&wavFile);
 
-	std::printf("Real DSP peaks: SuperSaw=%.3f Wavefolder=%.3f LpLadder=%.3f SVF=%.3f Master=%.3f\n", oscAPeak, oscBPeak,
-	            ladderPeak, svfPeak, masterPeak);
+	for (auto& fx : g_busFX) {
+		fx.disableBuffer();
+	}
+
+	std::printf("Real ModFXProcessor DSP peaks: SuperSaw=%.3f Wavefolder=%.3f LpLadder=%.3f SVF=%.3f Master=%.3f\n",
+	            oscAPeak, oscBPeak, ladderPeak, svfPeak, masterPeak);
 	std::printf("Wrote %s via FatFs POSIX shim: %u bytes\n", outWav, totalBytes + 44u);
 
 	sdram.shutdown();

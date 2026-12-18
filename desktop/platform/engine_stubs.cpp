@@ -1,11 +1,13 @@
-// Minimal host-only stubs for linking real Deluge DSP object files into the headless binary.
-// Real lookuptables.cpp and waves.cpp link directly; only hardware/utility symbols not yet
-// brought into the headless target are stubbed here.
+// Minimal host-only stubs for linking real Deluge DSP and ModFXProcessor object files
+// into the headless desktop binary. Real lookuptables.cpp and waves.cpp link directly.
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 
 namespace AudioEngine {
 int32_t cpuDireness = 0;
+bool renderInStereo = true;
 } // namespace AudioEngine
 
 int32_t instantTan(int32_t input) {
@@ -20,4 +22,24 @@ int32_t quickLog(uint32_t input) {
 		return 0;
 	}
 	return static_cast<int32_t>(std::llround(std::log2(static_cast<double>(input)) * (1.0 / 32.0) * 2147483647.0));
+}
+
+extern "C" {
+void* delugeAlloc(unsigned int requiredSize, bool mayUseOnChipRam) {
+	(void)mayUseOnChipRam;
+	return std::calloc(1, requiredSize > 0 ? requiredSize : 1);
+}
+void delugeDealloc(void* address) {
+	std::free(address);
+}
+int8_t addOnceTask(void (*task)(), uint8_t priority, double backOffTime, const char* name, int32_t resource) {
+	(void)priority;
+	(void)backOffTime;
+	(void)name;
+	(void)resource;
+	if (task) {
+		task();
+	}
+	return 0;
+}
 }
