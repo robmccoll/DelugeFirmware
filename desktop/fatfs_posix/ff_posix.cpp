@@ -14,9 +14,17 @@
 #include <unordered_map>
 
 #if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
 #define FF_LOG(fmt, ...) std::fprintf(stderr, fmt "\n", ##__VA_ARGS__)
+EM_JS(int, wasm_try_sync_fetch, (const char* path), {
+	if (typeof globalThis.__delugeSyncFetchFile === "function") {
+		return globalThis.__delugeSyncFetchFile(UTF8ToString(path)) ? 1 : 0;
+	}
+	return 0;
+});
 #else
 #define FF_LOG(fmt, ...) ((void)0)
+static inline int wasm_try_sync_fetch(const char*) { return 0; }
 #endif
 
 namespace {
@@ -217,6 +225,9 @@ FRESULT f_open(FIL* fp, const TCHAR* path, BYTE mode) {
 	const bool wantWrite = (mode & FA_WRITE) != 0;
 	const bool create = (mode & (FA_CREATE_NEW | FA_CREATE_ALWAYS | FA_OPEN_ALWAYS | FA_OPEN_APPEND)) != 0;
 	std::string host = resolveHostPath(path, create);
+	if (host.empty() && !create && wasm_try_sync_fetch(path)) {
+		host = resolveHostPath(path, false);
+	}
 	if (host.empty()) {
 		FF_LOG("[ff] f_open MISS path='%s' (not resolved)", path);
 		return create ? FR_NO_PATH : FR_NO_FILE;
@@ -586,6 +597,16 @@ int disk_read_without_streaming_first(uint8_t, uint8_t* buff, uint32_t sector, u
 		return 1; // RES_ERROR
 	}
 	FILE* f = std::fopen(pit->second.c_str(), "rb");
+	if (!f) {
+		std::string rel = pit->second;
+		if (!g_sdRoot.empty() && rel.rfind(g_sdRoot, 0) == 0) {
+			rel = rel.substr(g_sdRoot.size());
+			while (!rel.empty() && rel.front() == '/') rel.erase(rel.begin());
+		}
+		if (wasm_try_sync_fetch(rel.c_str())) {
+			f = std::fopen(pit->second.c_str(), "rb");
+		}
+	}
 	if (!f) {
 		FF_LOG("[ff] disk_read FOPEN_FAIL sector=0x%x path='%s'", sector, pit->second.c_str());
 		std::memset(buff, 0, totalBytes);
