@@ -26,7 +26,9 @@
 #include "model/note/note.h"
 #include "playback/mode/session.h"
 #include "playback/playback_handler.h"
+#include "storage/audio/audio_file_manager.h"
 #include "storage/flash_storage.h"
+#include "storage/storage_manager.h"
 #include "model/model_stack.h"
 #include "modulation/patch/patch_cable_set.h"
 void functionsInit();
@@ -222,6 +224,7 @@ DELUGE_WASM_EXPORT void deluge_step(int32_t samples) {
 		uint32_t ms = static_cast<uint32_t>((g_total_samples * 1000ull) / 44100ull);
 		deluge::desktop::setHostSystemTimeMs(ms);
 	}
+	audioFileManager.loadAnyEnqueuedClusters(128, false);
 	uiTimerManager.routine();
 	doAnyPendingUIRendering();
 }
@@ -291,7 +294,12 @@ DELUGE_WASM_EXPORT int32_t deluge_mount_sd(const char* root_path) {
 	if (!root_path || !root_path[0]) {
 		return -1;
 	}
-	return static_cast<int32_t>(fatfs_posix_set_root(root_path));
+	int rc = fatfs_posix_set_root(root_path);
+	if (rc == 0) {
+		f_mount(&fileSystem, "", 0);
+		audioFileManager.firstCardRead();
+	}
+	return static_cast<int32_t>(rc);
 }
 
 DELUGE_WASM_EXPORT int32_t deluge_sd_exists(const char* path) {
