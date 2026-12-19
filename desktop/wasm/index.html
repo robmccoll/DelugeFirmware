@@ -1093,15 +1093,6 @@
           const skipNote = s.skipped > 0 ? `, ${s.skipped} skipped${skipBytesNote}` : "";
           const errNote = s.errors > 0 ? `, ${s.errors} errors` : "";
           sdStatus.textContent = `SD: ${s.name} (${s.files} files, ${(s.bytes / 1024).toFixed(1)} KB${skipNote}${errNote})`;
-          console.info(`[sd] mounted ${s.name}`, {
-            files: s.files,
-            dirs: s.dirs,
-            bytesMB: Number((s.bytes / (1024 * 1024)).toFixed(2)),
-            skipped: s.skipped,
-            skippedDirs: s.skippedDirs || 0,
-            skippedBytesMB: Number(skippedMB),
-            errors: s.errors,
-          });
           syncSdBtn.disabled = false;
         } catch (err) {
           if (err.name === "AbortError") {

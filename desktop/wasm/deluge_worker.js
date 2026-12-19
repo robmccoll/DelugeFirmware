@@ -162,7 +162,6 @@ globalThis.__delugeSyncFetchFile = function (rawPath) {
     if (state === STATE_OK || offset >= totalSize) {
       if (fd !== null) Module.FS.close(fd);
       Atomics.store(ctrl, 0, STATE_IDLE);
-      console.info(`[sync-io] hydrated '${rel}' (${totalSize} B)`);
       return true;
     }
   }
