@@ -22,8 +22,15 @@ struct PosixDirState {
 };
 std::unordered_map<void*, PosixDirState> g_openDirs;
 std::deque<void*> g_openDirOrder;
-uint32_t g_nextSclust = 1;
+constexpr uint32_t kClusterBits = 12;
+constexpr uint32_t kClusterMask = (1u << kClusterBits) - 1u;
+constexpr uint32_t kPosixCsizeSectors = 64u;
+constexpr uint32_t kSectorSize = 512u;
+constexpr size_t kPosixClusterBytes = static_cast<size_t>(kPosixCsizeSectors) * kSectorSize; // 32768
+
+uint32_t g_nextFileId = 1;
 std::unordered_map<uint32_t, std::string> g_sclustToPath;
+std::unordered_map<uint32_t, uint64_t> g_sclustToSize;
 std::unordered_map<std::string, uint32_t> g_pathToSclust;
 std::unordered_map<FIL*, FILE*> g_openFiles;
 
@@ -32,10 +39,10 @@ uint32_t registerHostPath(const std::string& fullPath) {
 	if (it != g_pathToSclust.end()) {
 		return it->second;
 	}
-	uint32_t id = g_nextSclust++;
-	g_pathToSclust[fullPath] = id;
-	g_sclustToPath[id] = fullPath;
-	return id;
+	uint32_t base = (g_nextFileId++) << kClusterBits;
+	g_pathToSclust[fullPath] = base;
+	g_sclustToPath[base] = fullPath;
+	return base;
 }
 
 FILE* ensureFileOpen(FIL* fp) {
@@ -165,8 +172,9 @@ FRESULT fatfs_posix_set_root(const char* rootDir) {
 	g_openDirs.clear();
 	g_openDirOrder.clear();
 	g_sclustToPath.clear();
+	g_sclustToSize.clear();
 	g_pathToSclust.clear();
-	g_nextSclust = 1;
+	g_nextFileId = 1;
 	return FR_OK;
 }
 
@@ -182,6 +190,7 @@ FRESULT f_mount(FATFS* fs, const TCHAR* path, BYTE opt) {
 	}
 	if (fs) {
 		fs->fs_type = FS_FAT32;
+		fs->csize = static_cast<BYTE>(kPosixCsizeSectors);
 	}
 	return FR_OK;
 }
@@ -243,6 +252,7 @@ FRESULT f_open(FIL* fp, const TCHAR* path, BYTE mode) {
 	}
 	fp->obj.sclust = registerHostPath(host);
 	fp->obj.objsize = (sz > 0) ? static_cast<FSIZE_t>(sz) : 0;
+	g_sclustToSize[fp->obj.sclust] = fp->obj.objsize;
 	fp->flag = mode;
 	fp->err = 0;
 	g_openFiles[fp] = f;
@@ -467,6 +477,7 @@ FRESULT f_unlink(const TCHAR* path) {
 	auto it = g_pathToSclust.find(host);
 	if (it != g_pathToSclust.end()) {
 		g_sclustToPath.erase(it->second);
+		g_sclustToSize.erase(it->second);
 		g_pathToSclust.erase(it);
 	}
 	return FR_OK;
@@ -508,6 +519,78 @@ FRESULT fatfs_posix_open_by_sclust(FIL* fp, uint32_t sclust) {
 	fp->flag = FA_READ;
 	fp->err = 0;
 	return FR_OK;
+}
+
+DWORD clst2sect(FATFS*, DWORD clst) {
+	if ((clst >> kClusterBits) == 0) {
+		return 0;
+	}
+	const uint32_t base = clst & ~kClusterMask;
+	if (g_sclustToPath.find(base) == g_sclustToPath.end()) {
+		return 0;
+	}
+	return clst;
+}
+
+DWORD get_fat_from_fs(FATFS*, DWORD clst) {
+	if ((clst >> kClusterBits) == 0) {
+		return 0xFFFFFFFFu;
+	}
+	const uint32_t base = clst & ~kClusterMask;
+	const uint32_t cidx = clst & kClusterMask;
+	auto pit = g_sclustToPath.find(base);
+	if (pit == g_sclustToPath.end()) {
+		return 0xFFFFFFFFu;
+	}
+	uint64_t fsize = 0;
+	auto sit = g_sclustToSize.find(base);
+	if (sit != g_sclustToSize.end()) {
+		fsize = sit->second;
+	}
+	else {
+		struct stat st{};
+		if (stat(pit->second.c_str(), &st) == 0 && st.st_size > 0) {
+			fsize = static_cast<uint64_t>(st.st_size);
+			g_sclustToSize[base] = fsize;
+		}
+	}
+	if (fsize == 0) {
+		return 0xFFFFFFFFu;
+	}
+	const uint64_t numClusters = ((fsize - 1u) / kPosixClusterBytes) + 1u;
+	if (static_cast<uint64_t>(cidx) + 1u < numClusters && cidx < kClusterMask) {
+		return base | (cidx + 1u);
+	}
+	return 0xFFFFFFFFu;
+}
+
+int disk_read_without_streaming_first(uint8_t, uint8_t* buff, uint32_t sector, uint32_t count) {
+	if (!buff || count == 0) {
+		return 0;
+	}
+	const size_t totalBytes = static_cast<size_t>(count) * kSectorSize;
+	const uint32_t base = sector & ~kClusterMask;
+	const uint32_t cidx = sector & kClusterMask;
+	auto pit = g_sclustToPath.find(base);
+	if ((sector >> kClusterBits) == 0 || pit == g_sclustToPath.end()) {
+		std::memset(buff, 0, totalBytes);
+		return 1; // RES_ERROR
+	}
+	FILE* f = std::fopen(pit->second.c_str(), "rb");
+	if (!f) {
+		std::memset(buff, 0, totalBytes);
+		return 1; // RES_ERROR
+	}
+	const long offset = static_cast<long>(static_cast<uint64_t>(cidx) * kPosixClusterBytes);
+	size_t got = 0;
+	if (std::fseek(f, offset, SEEK_SET) == 0) {
+		got = std::fread(buff, 1, totalBytes, f);
+	}
+	std::fclose(f);
+	if (got < totalBytes) {
+		std::memset(buff + got, 0, totalBytes - got);
+	}
+	return 0; // RES_OK
 }
 
 } // extern "C"
