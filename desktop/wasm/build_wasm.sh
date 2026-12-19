@@ -48,7 +48,7 @@ elif [[ "${MODE}" == "wasm" ]]; then
 	fi
 	echo "Emscripten detected: $(em++ --version | head -n 1)"
 	EXPORTED_FUNCS='["_malloc","_free","_deluge_init","_deluge_step","_deluge_pad_action","_deluge_button_action","_deluge_select_encoder","_deluge_encoder","_deluge_mod_encoder","_deluge_render_pads","_deluge_mount_sd","_deluge_sd_exists","_deluge_render_audio","_deluge_get_audio_peak","_deluge_note_on","_deluge_note_off","_deluge_get_pads_rgb","_deluge_get_seven_seg_bytes","_deluge_get_seven_seg_text","_deluge_get_gold_knobs","_deluge_get_led_state","_deluge_get_menu_depth","_deluge_get_audio_sample_timer","_deluge_get_pad_updates","_deluge_get_seven_seg_updates","_deluge_get_gold_knob_updates","_deluge_get_led_updates"]'
-	echo "Link flags: -O2 -fno-rtti -Wl,--allow-multiple-definition -sMODULARIZE=1 -sEXPORT_NAME=createDelugeModule -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=134217728 -sSTACK_SIZE=2097152 -sERROR_ON_UNDEFINED_SYMBOLS=0 -sEXPORTED_RUNTIME_METHODS='["FS","UTF8ToString","ccall","cwrap","HEAPU8","HEAPF32"]' -sEXPORTED_FUNCTIONS='${EXPORTED_FUNCS}'"
+	echo "Link flags: -O2 -fno-rtti -Wl,--allow-multiple-definition -sMODULARIZE=1 -sEXPORT_NAME=DelugeWasm -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=134217728 -sSTACK_SIZE=2097152 -sERROR_ON_UNDEFINED_SYMBOLS=0 -sEXPORTED_RUNTIME_METHODS='["FS","UTF8ToString","ccall","cwrap","HEAPU8","HEAPF32"]' -sEXPORTED_FUNCTIONS='${EXPORTED_FUNCS}'"
 else
 	echo "Usage: $0 [m32|wasm]" >&2
 	exit 1
