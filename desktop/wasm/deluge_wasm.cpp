@@ -127,14 +127,10 @@ void setUIForLoadedSong(Song* song) {
 	}
 	setRootUILowLevel(newUI);
 	getCurrentUI()->opened();
-	if (currentClip) {
-		view.setActiveModControllableTimelineCounter(currentClip);
-	}
-	view.setLedStates();
-	view.setKnobIndicatorLevels();
 	uiNeedsRendering(newUI);
 	doAnyPendingUIRendering();
 	PadLEDs::sendOutMainPadColours();
+	PadLEDs::sendOutSidebarColours();
 }
 
 extern "C" int fatfs_posix_set_root(const char* rootDir);
@@ -148,7 +144,7 @@ DELUGE_WASM_EXPORT void deluge_init(void) {
 	auto& vpic = deluge::desktop::virtualPIC();
 	vpic.reset();
 	functionsInit();
-	FlashStorage::defaultVelocity = 64;
+	FlashStorage::resetSettings();
 	AudioEngine::init();
 
 	auto& seg = hostSevenSeg();
@@ -315,6 +311,7 @@ DELUGE_WASM_EXPORT void deluge_render_pads(void) {
 	}
 	doAnyPendingUIRendering();
 	PadLEDs::sendOutMainPadColours();
+	PadLEDs::sendOutSidebarColours();
 }
 
 DELUGE_WASM_EXPORT int32_t deluge_render_audio(float* out_interleaved_lr, int32_t frames) {
