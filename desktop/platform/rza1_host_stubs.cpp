@@ -56,7 +56,9 @@ uint8_t intc_func_active = 0;
 void batteryLEDBlink() {}
 void inputRoutine() {}
 bool readButtonsAndPads() { return false; }
+__attribute__((weak)) void deleteOldSongBeforeLoadingNew() {}
 void setupBlankSong() {}
+__attribute__((weak)) void setUIForLoadedSong(Song*) {}
 bool isShortPress(uint32_t) { return true; }
 namespace Deluge {
 void factoryReset() {}
