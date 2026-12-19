@@ -336,3 +336,10 @@ void GeneralMemoryAllocator::checkStack(char const*) {}
 
 // Hardware timer MMIO for MIDI gate out ISR is a no-op on desktop/WASM.
 namespace AudioEngine { void scheduleMidiGateOutISR(size_t) {} }
+
+// Host-safe PRNG seeding (RZ/A1 reads MMIO *TCNT[TIMER_SYSTEM_FAST] at 0xFCFF0000).
+extern uint32_t jcong;
+void seedRandom() {
+	uint32_t ticks = static_cast<uint32_t>(g_host_system_time * 1000000.0);
+	jcong = ticks ? ticks : 0x6D2B79F5u;
+}
