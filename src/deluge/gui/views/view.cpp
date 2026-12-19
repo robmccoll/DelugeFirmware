@@ -2148,7 +2148,7 @@ oledDrawString:
 
 			if (clip) {
 				// "SECTION NN" is 10, "NN: " is 3 => 10 over current name is always enough.
-				DEF_STACK_STRING_BUF(info, clip->name.getLength() + 10);
+				DEF_STACK_STRING_BUF(info, 64);
 				if (clip->name.isEmpty()) {
 					info.append("Section ");
 					info.appendInt(clip->section + 1);

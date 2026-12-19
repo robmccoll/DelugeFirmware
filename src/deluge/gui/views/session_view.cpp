@@ -3742,7 +3742,7 @@ void SessionView::copyClipName(Clip* source, Clip* target, Output* targetOutput)
 	}
 	// Start from the original clip name. We have max 12 sections, so being able to append
 	// a two digit number is enough.
-	DEF_STACK_STRING_BUF(newName, source->name.getLength() + 2);
+	DEF_STACK_STRING_BUF(newName, 64);
 	newName.append(source->name.get());
 	// If the name already exists on the target output, we'll append a number. We start from 2,
 	// because "BRIDGE" & "BRIDGE2" make more sense than "BRIDGE" & "BRIDGE1".
