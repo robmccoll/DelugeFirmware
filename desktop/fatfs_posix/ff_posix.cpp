@@ -15,7 +15,6 @@
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten.h>
-#define FF_LOG(fmt, ...) std::fprintf(stderr, fmt "\n", ##__VA_ARGS__)
 EM_JS(int, wasm_try_sync_fetch, (const char* path), {
 	if (typeof globalThis.__delugeSyncFetchFile === "function") {
 		return globalThis.__delugeSyncFetchFile(UTF8ToString(path)) ? 1 : 0;
@@ -23,7 +22,6 @@ EM_JS(int, wasm_try_sync_fetch, (const char* path), {
 	return 0;
 });
 #else
-#define FF_LOG(fmt, ...) ((void)0)
 static inline int wasm_try_sync_fetch(const char*) { return 0; }
 #endif
 
@@ -229,7 +227,6 @@ FRESULT f_open(FIL* fp, const TCHAR* path, BYTE mode) {
 		host = resolveHostPath(path, false);
 	}
 	if (host.empty()) {
-		FF_LOG("[ff] f_open MISS path='%s' (not resolved)", path);
 		return create ? FR_NO_PATH : FR_NO_FILE;
 	}
 
@@ -255,7 +252,6 @@ FRESULT f_open(FIL* fp, const TCHAR* path, BYTE mode) {
 
 	FILE* f = std::fopen(host.c_str(), fmode);
 	if (!f) {
-		FF_LOG("[ff] f_open FOPEN_FAIL path='%s' host='%s' mode='%s'", path, host.c_str(), fmode);
 		return create ? FR_NO_PATH : FR_NO_FILE;
 	}
 	long sz = 0;
@@ -592,7 +588,6 @@ int disk_read_without_streaming_first(uint8_t, uint8_t* buff, uint32_t sector, u
 	const uint32_t cidx = sector & kClusterMask;
 	auto pit = g_sclustToPath.find(base);
 	if ((sector >> kClusterBits) == 0 || pit == g_sclustToPath.end()) {
-		FF_LOG("[ff] disk_read MISS sector=0x%x base=0x%x cidx=%u count=%u", sector, base, cidx, count);
 		std::memset(buff, 0, totalBytes);
 		return 1; // RES_ERROR
 	}
@@ -608,7 +603,6 @@ int disk_read_without_streaming_first(uint8_t, uint8_t* buff, uint32_t sector, u
 		}
 	}
 	if (!f) {
-		FF_LOG("[ff] disk_read FOPEN_FAIL sector=0x%x path='%s'", sector, pit->second.c_str());
 		std::memset(buff, 0, totalBytes);
 		return 1; // RES_ERROR
 	}
@@ -620,11 +614,6 @@ int disk_read_without_streaming_first(uint8_t, uint8_t* buff, uint32_t sector, u
 	std::fclose(f);
 	if (got < totalBytes) {
 		std::memset(buff + got, 0, totalBytes - got);
-	}
-	static int s_okLogCount = 0;
-	if (s_okLogCount < 5) {
-		++s_okLogCount;
-		FF_LOG("[ff] disk_read OK sector=0x%x path='%s' off=%ld got=%zu/%zu", sector, pit->second.c_str(), offset, got, totalBytes);
 	}
 	return 0; // RES_OK
 }
