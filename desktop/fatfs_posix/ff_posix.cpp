@@ -1,29 +1,31 @@
-#include "ff.h"
+#include "fatfs/ff.h"
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstring>
+#include <deque>
 #define DIR POSIX_DIR
 #include <dirent.h>
 #undef DIR
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <deque>
-#include <vector>
 #include <unordered_map>
-#include <unordered_set>
 
 namespace {
 
 std::string g_sdRoot;
-struct PosixDirState { POSIX_DIR* dp = nullptr; std::string basePath; };
+struct PosixDirState {
+	POSIX_DIR* dp = nullptr;
+	std::string basePath;
+};
 std::unordered_map<void*, PosixDirState> g_openDirs;
 std::deque<void*> g_openDirOrder;
 uint32_t g_nextSclust = 1;
 std::unordered_map<uint32_t, std::string> g_sclustToPath;
 std::unordered_map<std::string, uint32_t> g_pathToSclust;
-std::unordered_set<FILE*> g_validFiles;
+std::unordered_map<FIL*, FILE*> g_openFiles;
 
 uint32_t registerHostPath(const std::string& fullPath) {
 	auto it = g_pathToSclust.find(fullPath);
@@ -34,6 +36,35 @@ uint32_t registerHostPath(const std::string& fullPath) {
 	g_pathToSclust[fullPath] = id;
 	g_sclustToPath[id] = fullPath;
 	return id;
+}
+
+FILE* ensureFileOpen(FIL* fp) {
+	if (!fp) {
+		return nullptr;
+	}
+	auto it = g_openFiles.find(fp);
+	if (it != g_openFiles.end() && it->second != nullptr) {
+		return it->second;
+	}
+	if (fp->obj.sclust == 0) {
+		return nullptr;
+	}
+	auto pit = g_sclustToPath.find(fp->obj.sclust);
+	if (pit == g_sclustToPath.end()) {
+		return nullptr;
+	}
+	FILE* f = std::fopen(pit->second.c_str(), "rb");
+	if (!f) {
+		return nullptr;
+	}
+	long sz = 0;
+	if (std::fseek(f, 0, SEEK_END) == 0) {
+		sz = std::ftell(f);
+		std::fseek(f, (fp->fptr > 0) ? static_cast<long>(fp->fptr) : 0L, SEEK_SET);
+	}
+	fp->obj.objsize = (sz > 0) ? static_cast<FSIZE_t>(sz) : fp->obj.objsize;
+	g_openFiles[fp] = f;
+	return f;
 }
 
 bool iequals(const std::string& a, const std::string& b) {
@@ -48,76 +79,56 @@ bool iequals(const std::string& a, const std::string& b) {
 	return true;
 }
 
-std::vector<std::string> splitComponents(const char* rawPath) {
-	std::vector<std::string> parts;
-	if (!rawPath) {
-		return parts;
+std::string resolveChild(const std::string& parent, const std::string& name, bool createLeaf) {
+	std::string exact = parent + "/" + name;
+	struct stat st{};
+	if (stat(exact.c_str(), &st) == 0) {
+		return exact;
 	}
-	// Strip optional FatFs drive prefix like "0:/"
-	const char* p = rawPath;
-	if (p[0] && p[1] == ':') {
-		p += 2;
-	}
-	while (*p) {
-		while (*p == '/' || *p == '\\') {
-			++p;
-		}
-		if (!*p) {
-			break;
-		}
-		const char* start = p;
-		while (*p && *p != '/' && *p != '\\') {
-			++p;
-		}
-		std::string comp(start, static_cast<size_t>(p - start));
-		if (comp == "." || comp.empty()) {
-			continue;
-		}
-		if (comp == "..") {
-			// Clamp at SD root to prevent path escape
-			if (!parts.empty()) {
-				parts.pop_back();
+	POSIX_DIR* dir = ::opendir(parent.c_str());
+	if (dir) {
+		while (struct dirent* ent = ::readdir(dir)) {
+			if (iequals(ent->d_name, name)) {
+				std::string found = parent + "/" + ent->d_name;
+				::closedir(dir);
+				return found;
 			}
-			continue;
 		}
-		parts.push_back(std::move(comp));
+		::closedir(dir);
 	}
-	return parts;
+	return createLeaf ? exact : std::string{};
 }
 
-// Resolves a FatFs path case-insensitively inside g_sdRoot (matching FAT32 behavior).
-// If createLeaf is true, missing final component keeps its requested name.
-std::string resolveHostPath(const char* rawPath, bool createLeaf = false) {
-	if (g_sdRoot.empty()) {
+std::string resolveHostPath(const char* fatPath, bool createLeaf) {
+	if (g_sdRoot.empty() || !fatPath) {
 		return {};
 	}
-	auto parts = splitComponents(rawPath);
+	std::string p(fatPath);
+	if (p.size() >= 2 && std::isdigit(static_cast<unsigned char>(p[0])) && p[1] == ':') {
+		p = p.substr(2);
+	}
+	std::replace(p.begin(), p.end(), '\\', '/');
+	while (!p.empty() && p.front() == '/') {
+		p.erase(p.begin());
+	}
+	if (p.empty() || p == ".") {
+		return g_sdRoot;
+	}
 	std::string cur = g_sdRoot;
-	for (size_t i = 0; i < parts.size(); ++i) {
-		std::string candidate = cur + "/" + parts[i];
-		struct stat st{};
-		if (stat(candidate.c_str(), &st) == 0) {
-			cur = std::move(candidate);
+	size_t pos = 0;
+	while (pos < p.size()) {
+		size_t slash = p.find('/', pos);
+		bool isLast = (slash == std::string::npos);
+		std::string part = isLast ? p.substr(pos) : p.substr(pos, slash - pos);
+		pos = isLast ? p.size() : slash + 1;
+		if (part.empty() || part == ".") {
 			continue;
 		}
-		// Fallback: case-insensitive scan of cur directory
-		std::string matched;
-		if (POSIX_DIR* d = ::opendir(cur.c_str())) {
-			while (struct dirent* ent = ::readdir(d)) {
-				if (iequals(ent->d_name, parts[i])) {
-					matched = ent->d_name;
-					break;
-				}
-			}
-			::closedir(d);
+		if (part == "..") {
+			continue;
 		}
-		if (!matched.empty()) {
-			cur = cur + "/" + matched;
-		}
-		else if (createLeaf && i + 1 == parts.size()) {
-			cur = std::move(candidate);
-		}
-		else {
+		cur = resolveChild(cur, part, isLast && createLeaf);
+		if (cur.empty()) {
 			return {};
 		}
 	}
@@ -140,6 +151,12 @@ FRESULT fatfs_posix_set_root(const char* rootDir) {
 	while (g_sdRoot.size() > 1 && g_sdRoot.back() == '/') {
 		g_sdRoot.pop_back();
 	}
+	for (auto& kv : g_openFiles) {
+		if (kv.second) {
+			std::fclose(kv.second);
+		}
+	}
+	g_openFiles.clear();
 	for (auto& kv : g_openDirs) {
 		if (kv.second.dp) {
 			::closedir(kv.second.dp);
@@ -164,7 +181,7 @@ FRESULT f_mount(FATFS* fs, const TCHAR* path, BYTE opt) {
 		return FR_NOT_READY;
 	}
 	if (fs) {
-		fs->mounted = 1;
+		fs->fs_type = FS_FAT32;
 	}
 	return FR_OK;
 }
@@ -173,7 +190,15 @@ FRESULT f_open(FIL* fp, const TCHAR* path, BYTE mode) {
 	if (!fp || !path) {
 		return FR_INVALID_PARAMETER;
 	}
-	*fp = {};
+	auto prev = g_openFiles.find(fp);
+	if (prev != g_openFiles.end()) {
+		if (prev->second) {
+			std::fclose(prev->second);
+		}
+		g_openFiles.erase(prev);
+	}
+	std::memset(fp, 0, sizeof(FIL));
+
 	const bool wantWrite = (mode & FA_WRITE) != 0;
 	const bool create = (mode & (FA_CREATE_NEW | FA_CREATE_ALWAYS | FA_OPEN_ALWAYS | FA_OPEN_APPEND)) != 0;
 	std::string host = resolveHostPath(path, create);
@@ -182,55 +207,60 @@ FRESULT f_open(FIL* fp, const TCHAR* path, BYTE mode) {
 	}
 
 	const char* fmode = "rb";
-	if ((mode & FA_CREATE_ALWAYS) == FA_CREATE_ALWAYS) {
-		fmode = (mode & FA_READ) ? "w+b" : "wb";
-	}
-	else if ((mode & FA_OPEN_APPEND) == FA_OPEN_APPEND) {
-		fmode = (mode & FA_READ) ? "a+b" : "ab";
-	}
-	else if (wantWrite) {
-		struct stat st{};
-		if (stat(host.c_str(), &st) == 0) {
-			fmode = "r+b";
-		}
-		else if (create) {
+	if (wantWrite) {
+		if (mode & FA_CREATE_ALWAYS) {
 			fmode = "w+b";
 		}
+		else if (mode & FA_CREATE_NEW) {
+			struct stat st{};
+			if (stat(host.c_str(), &st) == 0) {
+				return FR_EXIST;
+			}
+			fmode = "w+b";
+		}
+		else if (mode & FA_OPEN_ALWAYS) {
+			fmode = "a+b";
+		}
 		else {
-			return FR_NO_FILE;
+			fmode = "r+b";
 		}
 	}
 
 	FILE* f = std::fopen(host.c_str(), fmode);
 	if (!f) {
-		return FR_NO_FILE;
+		return create ? FR_NO_PATH : FR_NO_FILE;
 	}
+	long sz = 0;
 	if (std::fseek(f, 0, SEEK_END) == 0) {
-		long sz = std::ftell(f);
-		fp->fsize = (sz > 0) ? static_cast<FSIZE_t>(sz) : 0;
-		if ((mode & FA_OPEN_APPEND) == FA_OPEN_APPEND) {
-			fp->fptr = fp->fsize;
+		sz = std::ftell(f);
+		if (mode & FA_OPEN_APPEND) {
+			fp->fptr = (sz > 0) ? static_cast<FSIZE_t>(sz) : 0;
 		}
 		else {
 			std::fseek(f, 0, SEEK_SET);
 			fp->fptr = 0;
 		}
 	}
-	g_validFiles.insert(f);
-	fp->fp = f;
+	fp->obj.sclust = registerHostPath(host);
+	fp->obj.objsize = (sz > 0) ? static_cast<FSIZE_t>(sz) : 0;
 	fp->flag = mode;
+	fp->err = 0;
+	g_openFiles[fp] = f;
 	return FR_OK;
 }
 
 FRESULT f_close(FIL* fp) {
-	if (!fp || !fp->fp) {
+	if (!fp) {
 		return FR_INVALID_OBJECT;
 	}
-	FILE* f = static_cast<FILE*>(fp->fp);
-	if (g_validFiles.erase(f)) {
-		std::fclose(f);
+	auto it = g_openFiles.find(fp);
+	if (it != g_openFiles.end()) {
+		if (it->second) {
+			std::fclose(it->second);
+		}
+		g_openFiles.erase(it);
 	}
-	fp->fp = nullptr;
+	fp->obj.sclust = 0;
 	return FR_OK;
 }
 
@@ -238,15 +268,16 @@ FRESULT f_read(FIL* fp, void* buff, UINT btr, UINT* br) {
 	if (br) {
 		*br = 0;
 	}
-	if (!fp || !fp->fp || !buff) {
+	if (!fp || !buff) {
 		return FR_INVALID_OBJECT;
 	}
-	FILE* f = static_cast<FILE*>(fp->fp);
-	if (!g_validFiles.count(f)) {
+	FILE* f = ensureFileOpen(fp);
+	if (!f) {
+		fp->err = FR_INVALID_OBJECT;
 		return FR_INVALID_OBJECT;
 	}
 	size_t n = std::fread(buff, 1, btr, f);
-	fp->fptr += n;
+	fp->fptr += static_cast<FSIZE_t>(n);
 	if (br) {
 		*br = static_cast<UINT>(n);
 	}
@@ -257,30 +288,31 @@ FRESULT f_write(FIL* fp, const void* buff, UINT btw, UINT* bw) {
 	if (bw) {
 		*bw = 0;
 	}
-	if (!fp || !fp->fp || !buff) {
+	if (!fp || !buff) {
 		return FR_INVALID_OBJECT;
 	}
-	FILE* f = static_cast<FILE*>(fp->fp);
-	if (!g_validFiles.count(f)) {
+	auto it = g_openFiles.find(fp);
+	if (it == g_openFiles.end() || !it->second) {
 		return FR_INVALID_OBJECT;
 	}
-	size_t n = std::fwrite(buff, 1, btw, f);
-	fp->fptr += n;
-	if (fp->fptr > fp->fsize) {
-		fp->fsize = fp->fptr;
+	size_t n = std::fwrite(buff, 1, btw, it->second);
+	fp->fptr += static_cast<FSIZE_t>(n);
+	if (fp->fptr > fp->obj.objsize) {
+		fp->obj.objsize = fp->fptr;
 	}
 	if (bw) {
 		*bw = static_cast<UINT>(n);
 	}
-	return (n == btw) ? FR_OK : FR_DISK_ERR;
+	return FR_OK;
 }
 
 FRESULT f_lseek(FIL* fp, FSIZE_t ofs) {
-	if (!fp || !fp->fp) {
+	if (!fp) {
 		return FR_INVALID_OBJECT;
 	}
-	FILE* f = static_cast<FILE*>(fp->fp);
-	if (!g_validFiles.count(f) || std::fseek(f, static_cast<long>(ofs), SEEK_SET) != 0) {
+	FILE* f = ensureFileOpen(fp);
+	if (!f || std::fseek(f, static_cast<long>(ofs), SEEK_SET) != 0) {
+		fp->err = FR_DISK_ERR;
 		return FR_DISK_ERR;
 	}
 	fp->fptr = ofs;
@@ -288,14 +320,18 @@ FRESULT f_lseek(FIL* fp, FSIZE_t ofs) {
 }
 
 FRESULT f_sync(FIL* fp) {
-	if (!fp || !fp->fp) {
+	if (!fp) {
 		return FR_INVALID_OBJECT;
 	}
-	return (std::fflush(static_cast<FILE*>(fp->fp)) == 0) ? FR_OK : FR_DISK_ERR;
+	auto it = g_openFiles.find(fp);
+	if (it == g_openFiles.end() || !it->second) {
+		return FR_INVALID_OBJECT;
+	}
+	return (std::fflush(it->second) == 0) ? FR_OK : FR_DISK_ERR;
 }
 
 FRESULT f_stat(const TCHAR* path, FILINFO* fno) {
-	if (!path || !fno) {
+	if (!path) {
 		return FR_INVALID_PARAMETER;
 	}
 	std::string host = resolveHostPath(path, false);
@@ -306,12 +342,17 @@ FRESULT f_stat(const TCHAR* path, FILINFO* fno) {
 	if (stat(host.c_str(), &st) != 0) {
 		return FR_NO_FILE;
 	}
-	*fno = {};
-	fno->fsize = static_cast<FSIZE_t>(st.st_size);
-	fno->fattrib = S_ISDIR(st.st_mode) ? AM_DIR : AM_ARC;
-	auto pos = host.find_last_of('/');
-	std::string base = (pos == std::string::npos) ? host : host.substr(pos + 1);
-	std::strncpy(fno->fname, base.c_str(), sizeof(fno->fname) - 1);
+	if (fno) {
+		std::memset(fno, 0, sizeof(FILINFO));
+		fno->fsize = static_cast<FSIZE_t>(st.st_size);
+		fno->fattrib = S_ISDIR(st.st_mode) ? AM_DIR : AM_ARC;
+		std::string base = host;
+		size_t slash = base.find_last_of('/');
+		if (slash != std::string::npos) {
+			base = base.substr(slash + 1);
+		}
+		std::strncpy(fno->fname, base.c_str(), sizeof(fno->fname) - 1);
+	}
 	return FR_OK;
 }
 
@@ -340,7 +381,7 @@ FRESULT f_opendir(DIR* dp, const TCHAR* path) {
 	}
 	g_openDirs[d] = PosixDirState{d, host};
 	g_openDirOrder.push_back(d);
-	dp->dp = d;
+	dp->dir = reinterpret_cast<BYTE*>(d);
 	return FR_OK;
 }
 
@@ -348,11 +389,11 @@ FRESULT f_readdir(DIR* dp, FILINFO* fno) {
 	if (!dp || !fno) {
 		return FR_INVALID_OBJECT;
 	}
-	auto it = g_openDirs.find(dp->dp);
+	auto it = g_openDirs.find(dp->dir);
 	if (it == g_openDirs.end() || !it->second.dp) {
 		return FR_INVALID_OBJECT;
 	}
-	*fno = {};
+	std::memset(fno, 0, sizeof(FILINFO));
 	while (struct dirent* ent = ::readdir(it->second.dp)) {
 		if (std::strcmp(ent->d_name, ".") == 0 || std::strcmp(ent->d_name, "..") == 0) {
 			continue;
@@ -366,14 +407,13 @@ FRESULT f_readdir(DIR* dp, FILINFO* fno) {
 		std::strncpy(fno->fname, ent->d_name, sizeof(fno->fname) - 1);
 		return FR_OK;
 	}
-	fno->fname[0] = '\0';
 	return FR_OK;
 }
 
 FRESULT f_closedir(DIR* dp) {
 	// FatFS::Directory has a ~Directory() calling f_closedir() with no move constructor,
 	// so returning Directory by value closes the temporary copy immediately.
-	// Keep the POSIX DIR* handle alive in g_openDirs (bounded to 16 entries on f_opendir).
+	// Keep the POSIX DIR* handle alive in g_openDirs (bounded FIFO of 16 entries on f_opendir).
 	(void)dp;
 	return FR_OK;
 }
@@ -408,12 +448,11 @@ FRESULT f_unlink(const TCHAR* path) {
 	return FR_OK;
 }
 
-
 uint32_t fatfs_posix_register_dir_entry(DIR* dp, const char* fname) {
 	if (!dp || !fname || !fname[0]) {
 		return 0;
 	}
-	auto it = g_openDirs.find(dp->dp);
+	auto it = g_openDirs.find(dp->dir);
 	if (it == g_openDirs.end()) {
 		return 0;
 	}
@@ -436,24 +475,14 @@ FRESULT fatfs_posix_open_by_sclust(FIL* fp, uint32_t sclust) {
 	if (!fp || sclust == 0) {
 		return FR_INVALID_OBJECT;
 	}
-	auto it = g_sclustToPath.find(sclust);
-	if (it == g_sclustToPath.end()) {
-		return FR_NO_FILE;
-	}
-	FILE* f = std::fopen(it->second.c_str(), "rb");
+	fp->obj.sclust = sclust;
+	FILE* f = ensureFileOpen(fp);
 	if (!f) {
 		return FR_NO_FILE;
 	}
-	long sz = 0;
-	if (std::fseek(f, 0, SEEK_END) == 0) {
-		sz = std::ftell(f);
-		std::fseek(f, 0, SEEK_SET);
-	}
-	g_validFiles.insert(f);
-	fp->fp = f;
 	fp->fptr = 0;
-	fp->fsize = (sz > 0) ? static_cast<FSIZE_t>(sz) : 0;
 	fp->flag = FA_READ;
+	fp->err = 0;
 	return FR_OK;
 }
 
