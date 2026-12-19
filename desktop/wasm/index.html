@@ -435,7 +435,7 @@
     <button id="audioBtn" class="primary" disabled>Start Audio</button>
     <button id="noteBtn" disabled title="Or hold Z–M on keyboard (C4–B4)">Hold C4</button>
     <select id="sdMode" title="Choose how much of your SD card to copy into browser memory">
-      <option value="meta" selected>SD: Metadata only (skip SAMPLES/, ≤256 KB)</option>
+      <option value="meta" selected>SD: Metadata + sync-on-demand samples (fast mount)</option>
       <option value="small">SD: Include small samples (≤2 MB)</option>
       <option value="full">SD: Up to 8 MB/file (64 MB max)</option>
     </select>
@@ -587,7 +587,6 @@
   </div>
 
   <script src="sd_fs.js"></script>
-  <script src="deluge_wasm.js"></script>
   <script>
     const SEG_POLYS = [
       [0x40, "M6,4 L24,4 L21,8 L9,8 Z"],
@@ -683,37 +682,245 @@
       return { skipSamples: true, maxFileBytes: 256 * 1024, maxTotalBytes: 32 * 1024 * 1024, onProgress };
     }
 
-    DelugeWasm().then((Module) => {
-      const init = Module._deluge_init;
-      const step = Module._deluge_step;
-      const padAction = Module._deluge_pad_action;
-      const btnAction = Module._deluge_button_action;
-      const selEnc = Module._deluge_select_encoder;
-      const encRot = Module._deluge_encoder;
-      const modEnc = Module._deluge_mod_encoder;
-      const renderPads = Module._deluge_render_pads;
-      const getLedState = Module._deluge_get_led_state;
-      const renderAudio = Module._deluge_render_audio;
-      const getPadsPtr = Module._deluge_get_pads_rgb;
-      const getSegBytesPtr = Module._deluge_get_seven_seg_bytes;
-      const getSegTextPtr = Module._deluge_get_seven_seg_text;
-      const getGoldPtr = Module._deluge_get_gold_knobs;
-      const getMenuDepth = Module._deluge_get_menu_depth;
-      const getTimer = Module._deluge_get_audio_sample_timer;
-      const getPeak = Module._deluge_get_audio_peak;
-      const getPadUpdates = Module._deluge_get_pad_updates;
-      const getSegUpdates = Module._deluge_get_seven_seg_updates;
-      const getGoldUpdates = Module._deluge_get_gold_knob_updates;
-      const getLedUpdates = Module._deluge_get_led_updates;
-      const noteOn = Module._deluge_note_on;
-      const noteOff = Module._deluge_note_off;
+    const CTRL_BYTES = 64;
+    const SAB_BYTES = 16 * 1024 * 1024; // 16 MB transfer buffer (larger files stream in chunks)
+    const STATE_IDLE = 0;
+    const STATE_REQUEST = 1;
+    const STATE_OK = 2;
+    const STATE_NOT_FOUND = 3;
+    const STATE_ERROR = 4;
+    const STATE_CHUNK_MORE = 5;
+    const SD_MOUNT = "/sd";
+    const IGNORE_NAMES = new Set([".DS_Store", ".Trashes", ".Spotlight-V100", ".fseventsd", "System Volume Information", "$RECYCLE.BIN"]);
+    const SKIP_HEAVY_DIRS = new Set(["SAMPLES", "BACKUPS", "ARCHIVE", "TMP", "TEMP"]);
+    const SKIP_BINARY_EXTS = /\.(wav|aif|aiff|mp3|flac|ogg|bin|img|zip|tar|gz)$/i;
 
-      init();
-      statusEl.textContent = "Deluge WASM Ready";
-      audioBtn.disabled = false;
-      noteBtn.disabled = false;
-      mountSdBtn.disabled = !window.DelugeSD.hasDirectoryPicker();
-      mountOpfsBtn.disabled = !window.DelugeSD.hasOPFS();
+    function shouldIgnoreSdName(name) {
+      return IGNORE_NAMES.has(name) || name.startsWith("._");
+    }
+
+    (function startWorkerApp() {
+      if (!window.crossOriginIsolated || typeof SharedArrayBuffer === "undefined") {
+        statusEl.textContent = "Needs COOP/COEP headers — run: python3 serve_coop_coep.py";
+        statusEl.style.color = "#ff6b6b";
+        return;
+      }
+
+      const sab = new SharedArrayBuffer(SAB_BYTES);
+      const ctrl = new Int32Array(sab, 0, CTRL_BYTES >> 2);
+      const dataView = new Uint8Array(sab, CTRL_BYTES);
+      const decoder = new TextDecoder();
+
+      const ledBtns = Array.from(document.querySelectorAll("[data-led]")).map((el) => ({
+        el,
+        idx: Number(el.dataset.led),
+        prev: -1,
+      }));
+      const ledIds = ledBtns.map((b) => b.idx);
+
+      const worker = new Worker("deluge_worker.js");
+
+      // Thin Worker input bridges (keeps all existing pad/knob/Space+click/keyboard code identical)
+      const padAction = (x, y, on) => worker.postMessage({ type: "pad", x, y, on });
+      const btnAction = (id, on) => worker.postMessage({ type: "btn", id, on });
+      const selEnc = (delta) => worker.postMessage({ type: "selectEnc", delta });
+      const encRot = (which, delta) => worker.postMessage({ type: "enc", which, delta });
+      const modEnc = (which, delta) => worker.postMessage({ type: "modEnc", which, delta });
+      const noteOn = (note, vel) => worker.postMessage({ type: "noteOn", note, vel });
+      const noteOff = (note) => worker.postMessage({ type: "noteOff", note });
+
+      // Lazy, case-insensitive handle resolver for true synchronous SD reads from any multi-GB folder
+      let activeSdHandle = null;
+      let cancelRequested = false;
+      const dirCache = new Map(); // normalized dir path -> FileSystemDirectoryHandle
+      const dirEntriesCache = new Map(); // normalized dir path -> Map<UPPER_NAME, actualName>
+      const fileCache = new Map(); // normalized file path -> File
+
+      function resetSdCaches(rootHandle) {
+        activeSdHandle = rootHandle || null;
+        dirCache.clear();
+        dirEntriesCache.clear();
+        fileCache.clear();
+        if (rootHandle) dirCache.set("", rootHandle);
+      }
+
+      async function getChildActualName(dirHandle, dirKey, targetName) {
+        let map = dirEntriesCache.get(dirKey);
+        if (!map) {
+          map = new Map();
+          for await (const [name] of dirHandle.entries()) {
+            map.set(name.toUpperCase(), name);
+          }
+          dirEntriesCache.set(dirKey, map);
+        }
+        return map.get(targetName.toUpperCase()) || null;
+      }
+
+      async function resolveFileHandle(relPath) {
+        if (!activeSdHandle) return null;
+        const parts = relPath.split("/").filter(Boolean);
+        if (parts.length === 0) return null;
+        let curHandle = activeSdHandle;
+        let curKey = "";
+        for (let i = 0; i < parts.length - 1; i++) {
+          const nextKey = curKey ? `${curKey}/${parts[i].toUpperCase()}` : parts[i].toUpperCase();
+          let nextHandle = dirCache.get(nextKey);
+          if (!nextHandle) {
+            let actual = null;
+            try {
+              nextHandle = await curHandle.getDirectoryHandle(parts[i]);
+            } catch {
+              actual = await getChildActualName(curHandle, curKey, parts[i]);
+              if (!actual) return null;
+              try {
+                nextHandle = await curHandle.getDirectoryHandle(actual);
+              } catch {
+                return null;
+              }
+            }
+            dirCache.set(nextKey, nextHandle);
+          }
+          curHandle = nextHandle;
+          curKey = nextKey;
+        }
+        const leaf = parts[parts.length - 1];
+        try {
+          return await curHandle.getFileHandle(leaf);
+        } catch {
+          const actual = await getChildActualName(curHandle, curKey, leaf);
+          if (!actual) return null;
+          try {
+            return await curHandle.getFileHandle(actual);
+          } catch {
+            return null;
+          }
+        }
+      }
+
+      async function handleSyncIo() {
+        try {
+          const pathLen = Atomics.load(ctrl, 2);
+          const offset = Atomics.load(ctrl, 3);
+          const relPath = decoder.decode(dataView.slice(0, pathLen));
+          const cacheKey = relPath.toUpperCase();
+          let file = fileCache.get(cacheKey);
+          if (!file) {
+            const fh = await resolveFileHandle(relPath);
+            if (!fh) {
+              Atomics.store(ctrl, 0, STATE_NOT_FOUND);
+              Atomics.notify(ctrl, 0);
+              return;
+            }
+            file = await fh.getFile();
+            if (fileCache.size > 64) {
+              const firstKey = fileCache.keys().next().value;
+              fileCache.delete(firstKey);
+            }
+            fileCache.set(cacheKey, file);
+          }
+          const size = file.size || 0;
+          const end = Math.min(size, offset + dataView.byteLength);
+          const sliceBuf = end > offset ? new Uint8Array(await file.slice(offset, end).arrayBuffer()) : new Uint8Array(0);
+          dataView.set(sliceBuf, 0);
+          Atomics.store(ctrl, 1, size);
+          Atomics.store(ctrl, 4, sliceBuf.byteLength);
+          const done = end >= size;
+          Atomics.store(ctrl, 0, done ? STATE_OK : STATE_CHUNK_MORE);
+          Atomics.notify(ctrl, 0);
+        } catch (err) {
+          console.warn("[sync-io] main-thread error:", err);
+          Atomics.store(ctrl, 0, STATE_ERROR);
+          Atomics.notify(ctrl, 0);
+        }
+      }
+
+      // Mount helper: walks metadata into worker MEMFS quickly, keeps activeSdHandle for sync reads
+      const mountResolvers = new Map();
+      let nextReqId = 1;
+
+      async function walkToWorker(dirHandle, targetPath, stats, opts, batch) {
+        for await (const [name, entry] of dirHandle.entries()) {
+          if (cancelRequested) return;
+          if (shouldIgnoreSdName(name)) {
+            stats.skipped++;
+            continue;
+          }
+          stats.seen++;
+          if (stats.seen % 16 === 0) {
+            if (opts.onProgress) opts.onProgress(stats);
+            await new Promise((r) => setTimeout(r, 0));
+          }
+          const childPath = targetPath + "/" + name;
+          if (entry.kind === "directory") {
+            if (opts.skipSamples && SKIP_HEAVY_DIRS.has(name.toUpperCase()) && targetPath === SD_MOUNT) {
+              stats.dirs++;
+              stats.skippedDirs++;
+              continue;
+            }
+            stats.dirs++;
+            await walkToWorker(entry, childPath, stats, opts, batch);
+          } else if (entry.kind === "file") {
+            if (opts.skipSamples && SKIP_BINARY_EXTS.test(name)) {
+              stats.skipped++;
+              continue;
+            }
+            try {
+              const file = await entry.getFile();
+              const size = file.size || 0;
+              if (size > opts.maxFileBytes || stats.bytes + size > opts.maxTotalBytes) {
+                stats.skipped++;
+                stats.skippedBytes += size;
+                continue;
+              }
+              const buf = await file.arrayBuffer();
+              batch.push({ path: childPath, buf });
+              stats.files++;
+              stats.bytes += buf.byteLength;
+              if (batch.length >= 24) {
+                const transfer = batch.map((f) => f.buf);
+                worker.postMessage({ type: "sd-batch", files: batch }, transfer);
+                batch.length = 0;
+              }
+            } catch (err) {
+              stats.errors++;
+              stats.skipped++;
+            }
+          }
+        }
+      }
+
+      async function mountHandleInWorker(handle, opts) {
+        cancelRequested = false;
+        resetSdCaches(handle);
+        worker.postMessage({ type: "sd-reset", dirs: [SD_MOUNT + "/SAMPLES"] });
+        const stats = { seen: 0, files: 0, dirs: 0, bytes: 0, skipped: 0, skippedDirs: 0, skippedBytes: 0, errors: 0 };
+        const batch = [];
+        await walkToWorker(handle, SD_MOUNT, stats, opts, batch);
+        if (batch.length > 0) {
+          const transfer = batch.map((f) => f.buf);
+          worker.postMessage({ type: "sd-batch", files: batch }, transfer);
+        }
+        const reqId = nextReqId++;
+        const rc = await new Promise((resolve) => {
+          mountResolvers.set(reqId, resolve);
+          worker.postMessage({ type: "sd-mount-finish", reqId });
+        });
+        if (rc !== 0) {
+          throw new Error(`deluge_mount_sd failed with FRESULT=${rc}`);
+        }
+        return { ...stats, name: handle.name || "SD" };
+      }
+
+      async function mountLocalFolderWorker(opts) {
+        const handle = await window.showDirectoryPicker({ mode: "readwrite" });
+        return mountHandleInWorker(handle, opts);
+      }
+
+      async function mountOPFSWorker(opts) {
+        const root = await navigator.storage.getDirectory();
+        const sdHandle = await root.getDirectoryHandle("deluge_sd", { create: true });
+        return mountHandleInWorker(sdHandle, opts);
+      }
 
       // SHIFT latch support (so mouse users can do SHIFT+Pad or SHIFT+LOAD effortlessly)
       let shiftLatched = false;
@@ -909,29 +1116,40 @@
         }
       }
 
-      mountSdBtn.addEventListener("click", () => runMount((opts) => window.DelugeSD.mountLocalFolder(Module, opts)));
-      mountOpfsBtn.addEventListener("click", () => runMount((opts) => window.DelugeSD.mountOPFS(Module, opts)));
-      cancelSdBtn.addEventListener("click", () => window.DelugeSD.cancel());
+      mountSdBtn.addEventListener("click", () => runMount((opts) => mountLocalFolderWorker(opts)));
+      mountOpfsBtn.addEventListener("click", () => runMount((opts) => mountOPFSWorker(opts)));
+      cancelSdBtn.addEventListener("click", () => { cancelRequested = true; });
       syncSdBtn.addEventListener("click", async () => {
+        if (!activeSdHandle) return;
         try {
           sdStatus.textContent = "SD: syncing…";
-          const s = await window.DelugeSD.syncToDisk(Module, {
-            onProgress: (p) => { sdStatus.textContent = `SD syncing: ${p.files} files…`; },
+          const reqId = nextReqId++;
+          const files = await new Promise((resolve) => {
+            mountResolvers.set(reqId, resolve);
+            worker.postMessage({ type: "sd-export", reqId });
           });
-          sdStatus.textContent = `SD synced: ${s.files} files (${(s.bytes / 1024).toFixed(1)} KB)`;
+          let bytes = 0;
+          for (const f of files) {
+            const parts = f.path.split("/").filter(Boolean);
+            let cur = activeSdHandle;
+            for (let i = 0; i < parts.length - 1; i++) {
+              cur = await cur.getDirectoryHandle(parts[i], { create: true });
+            }
+            const fh = await cur.getFileHandle(parts[parts.length - 1], { create: true });
+            const w = await fh.createWritable();
+            await w.write(f.data);
+            await w.close();
+            bytes += f.data.byteLength;
+          }
+          sdStatus.textContent = `SD synced: ${files.length} files (${(bytes / 1024).toFixed(1)} KB)`;
         } catch (err) {
           sdStatus.textContent = `Sync error: ${err.message}`;
         }
       });
 
-      // WebAudio (44.1 kHz stereo)
+      // WebAudio (44.1 kHz stereo, rendered inside deluge_worker.js)
       let audioCtx = null;
-      let audioPtr = 0;
-      let latestPeakL = 0;
-      let latestPeakR = 0;
-      let lastMeterL = -1;
-      let lastMeterR = -1;
-      const peakPtr = Module._malloc(8);
+      let workletNode = null;
       const workletSource = `
         class DelugeRingProcessor extends AudioWorkletProcessor {
           constructor() {
@@ -986,201 +1204,171 @@
         registerProcessor("deluge-ring-processor", DelugeRingProcessor);
       `;
 
-      function renderChunkToTransfer(bufSize) {
-        renderAudio(audioPtr, bufSize);
-        const f32 = Module.HEAPF32.subarray(audioPtr >> 2, (audioPtr >> 2) + bufSize * 2);
-        const l = new Float32Array(bufSize);
-        const r = new Float32Array(bufSize);
-        for (let i = 0; i < bufSize; i++) {
-          l[i] = f32[i * 2];
-          r[i] = f32[i * 2 + 1];
-        }
-        getPeak(peakPtr, peakPtr + 4);
-        latestPeakL = Module.HEAPF32[peakPtr >> 2];
-        latestPeakR = Module.HEAPF32[(peakPtr >> 2) + 1];
-        return { l, r };
-      }
-
       audioBtn.addEventListener("click", async () => {
         if (audioCtx) return;
         audioCtx = new AudioContext({ sampleRate: 44100 });
-        const bufSize = 512;
-        audioPtr = Module._malloc(bufSize * 2 * 4);
-        if (audioCtx.audioWorklet && typeof AudioWorkletNode !== "undefined") {
-          const blobUrl = URL.createObjectURL(new Blob([workletSource], { type: "application/javascript" }));
-          try {
-            await audioCtx.audioWorklet.addModule(blobUrl);
-            const node = new AudioWorkletNode(audioCtx, "deluge-ring-processor", {
-              numberOfInputs: 0,
-              numberOfOutputs: 1,
-              outputChannelCount: [2],
-            });
-            node.port.onmessage = (e) => {
-              if (e.data && e.data.pull) {
-                const pkt = renderChunkToTransfer(e.data.pull);
-                node.port.postMessage(pkt, [pkt.l.buffer, pkt.r.buffer]);
-              }
-            };
-            // Prime 3 chunks (~35 ms) so playback starts glitch-free.
-            for (let i = 0; i < 3; i++) {
-              const pkt = renderChunkToTransfer(bufSize);
-              node.port.postMessage(pkt, [pkt.l.buffer, pkt.r.buffer]);
+        const blobUrl = URL.createObjectURL(new Blob([workletSource], { type: "application/javascript" }));
+        try {
+          await audioCtx.audioWorklet.addModule(blobUrl);
+          workletNode = new AudioWorkletNode(audioCtx, "deluge-ring-processor", {
+            numberOfInputs: 0,
+            numberOfOutputs: 1,
+            outputChannelCount: [2],
+          });
+          workletNode.port.onmessage = (e) => {
+            if (e.data && e.data.pull) {
+              worker.postMessage({ type: "audio-pull", frames: e.data.pull });
             }
-            node.connect(audioCtx.destination);
-            audioBtn.textContent = "Audio Running";
-            audioBtn.disabled = true;
-            return;
-          } finally {
-            URL.revokeObjectURL(blobUrl);
-          }
+          };
+          worker.postMessage({ type: "audio-start", prime: 3, frames: 512 });
+          workletNode.connect(audioCtx.destination);
+          audioBtn.textContent = "Audio Running";
+          audioBtn.disabled = true;
+        } finally {
+          URL.revokeObjectURL(blobUrl);
         }
-        const proc = audioCtx.createScriptProcessor(bufSize, 0, 2);
-        proc.onaudioprocess = (ev) => {
-          const pkt = renderChunkToTransfer(bufSize);
-          ev.outputBuffer.getChannelData(0).set(pkt.l);
-          ev.outputBuffer.getChannelData(1).set(pkt.r);
-        };
-        proc.connect(audioCtx.destination);
-        audioBtn.textContent = "Audio Running";
-        audioBtn.disabled = true;
       });
 
-      // Dirty-diffed 60fps UI refresh (avoids thrashing 144 DOM box-shadows every frame!)
+      // Dirty-diffed UI updates pushed from deluge_worker.js
       const prevRgb = new Uint8Array(18 * 8 * 3);
       const prevSeg = new Uint8Array(4);
       const prevGold = new Uint8Array(8);
-      const ledBtns = Array.from(document.querySelectorAll("[data-led]")).map(el => ({
-        el,
-        idx: Number(el.dataset.led),
-        prev: -1
-      }));
-      let firstFrame = true;
-      let lastText = "";
-      let lastDepth = -1;
-      let lastTimerMs = -1;
-      let lastPadUpd = -1;
-      let lastSegUpd = -1;
-      let lastGoldUpd = -1;
-      let lastLedUpd = -1;
-      let lastTick = performance.now();
+      let firstUi = true;
+      let lastMeterL = -1;
+      let lastMeterR = -1;
 
-      function frame(now) {
-        const dt = now - lastTick;
-        if (dt >= 33) { // ~30 Hz UI tick keeps CPU light & prevents browser stalls
-          lastTick = now;
-          step(audioCtx ? 0 : Math.min(2048, Math.round(dt * 44.1)));
-          renderPads();
-
-          const padUpd = getPadUpdates();
-          if (firstFrame || padUpd !== lastPadUpd) {
-            lastPadUpd = padUpd;
-            const rgbPtr = getPadsPtr();
-            const rgb = Module.HEAPU8.subarray(rgbPtr, rgbPtr + 18 * 8 * 3);
-            for (let i = 0; i < 18 * 8; i++) {
-              const idx = i * 3;
-              const r = rgb[idx], g = rgb[idx + 1], b = rgb[idx + 2];
-              if (firstFrame || r !== prevRgb[idx] || g !== prevRgb[idx + 1] || b !== prevRgb[idx + 2]) {
-                prevRgb[idx] = r; prevRgb[idx + 1] = g; prevRgb[idx + 2] = b;
-                const el = padEls[i];
-                if (r | g | b) {
-                  el.style.background = `rgb(${r},${g},${b})`;
-                  el.style.boxShadow = `0 0 8px rgba(${r},${g},${b},0.65), inset 0 -2px 4px rgba(0,0,0,0.25)`;
-                } else {
-                  el.style.background = "#232730";
-                  el.style.boxShadow = "inset 0 -2px 4px rgba(0,0,0,0.55)";
-                }
+      function applyUi(m) {
+        if (m.pads) {
+          const rgb = m.pads;
+          for (let i = 0; i < 18 * 8; i++) {
+            const idx = i * 3;
+            const r = rgb[idx], g = rgb[idx + 1], b = rgb[idx + 2];
+            if (firstUi || r !== prevRgb[idx] || g !== prevRgb[idx + 1] || b !== prevRgb[idx + 2]) {
+              prevRgb[idx] = r; prevRgb[idx + 1] = g; prevRgb[idx + 2] = b;
+              const el = padEls[i];
+              if (r | g | b) {
+                el.style.background = `rgb(${r},${g},${b})`;
+                el.style.boxShadow = `0 0 8px rgba(${r},${g},${b},0.65), inset 0 -2px 4px rgba(0,0,0,0.25)`;
+              } else {
+                el.style.background = "#232730";
+                el.style.boxShadow = "inset 0 -2px 4px rgba(0,0,0,0.55)";
               }
             }
           }
-
-          const segUpd = getSegUpdates();
-          if (firstFrame || segUpd !== lastSegUpd) {
-            lastSegUpd = segUpd;
-            const segPtr = getSegBytesPtr();
-            const seg = Module.HEAPU8.subarray(segPtr, segPtr + 4);
-            for (let i = 0; i < 4; i++) {
-              const byte = seg[i];
-              if (firstFrame || byte !== prevSeg[i]) {
-                prevSeg[i] = byte;
-                for (const [mask, p] of segEls[i].paths) {
-                  p.setAttribute("fill", (byte & mask) ? "#ff3b30" : "#2e1313");
-                }
-                segEls[i].dot.setAttribute("fill", (byte & 0x80) ? "#ff3b30" : "#2e1313");
-              }
-            }
-            const text = Module.UTF8ToString(getSegTextPtr());
-            if (text !== lastText) {
-              lastText = text;
-              telemetryEl.textContent = `7seg: "${text}"`;
-            }
-          }
-
-          const goldUpd = getGoldUpdates();
-          if (firstFrame || goldUpd !== lastGoldUpd) {
-            lastGoldUpd = goldUpd;
-            const gkPtr = getGoldPtr();
-            const gk = Module.HEAPU8.subarray(gkPtr, gkPtr + 8);
-            for (let k = 0; k < 2; k++) {
-              for (let i = 0; i < 4; i++) {
-                const idx = k * 4 + i;
-                const v = gk[idx];
-                if (firstFrame || v !== prevGold[idx]) {
-                  prevGold[idx] = v;
-                  const el = knobLedEls[k][i];
-                  if (v > 0) {
-                    const a = Math.max(0.2, v / 255);
-                    el.style.background = `rgba(255, 200, 60, ${a.toFixed(2)})`;
-                    el.style.boxShadow = `0 0 6px rgba(255, 190, 40, ${a.toFixed(2)})`;
-                  } else {
-                    el.style.background = "#272216";
-                    el.style.boxShadow = "none";
-                  }
-                }
-              }
-            }
-          }
-
-          const ledUpd = getLedUpdates();
-          if (firstFrame || ledUpd !== lastLedUpd) {
-            lastLedUpd = ledUpd;
-            for (let i = 0; i < ledBtns.length; i++) {
-              const b = ledBtns[i];
-              const on = getLedState(b.idx) ? 1 : 0;
-              if (firstFrame || on !== b.prev) {
-                b.prev = on;
-                b.el.classList.toggle("led-on", on === 1);
-              }
-            }
-          }
-
-          const depth = getMenuDepth();
-          if (depth !== lastDepth) {
-            lastDepth = depth;
-            menuDepthEl.textContent = `depth: ${depth}`;
-          }
-          const timerMs = Math.round(getTimer() / 44.1);
-          if (timerMs !== lastTimerMs) {
-            lastTimerMs = timerMs;
-            timerReadoutEl.textContent = `${timerMs} ms`;
-          }
-          if (audioCtx) {
-            const ml = Math.min(100, Math.round(latestPeakL * 1000) / 10);
-            const mr = Math.min(100, Math.round(latestPeakR * 1000) / 10);
-            if (ml !== lastMeterL) {
-              lastMeterL = ml;
-              meterL.style.width = `${ml.toFixed(1)}%`;
-            }
-            if (mr !== lastMeterR) {
-              lastMeterR = mr;
-              meterR.style.width = `${mr.toFixed(1)}%`;
-            }
-          }
-          firstFrame = false;
         }
-        requestAnimationFrame(frame);
+        if (m.seg) {
+          for (let i = 0; i < 4; i++) {
+            const byte = m.seg[i];
+            if (firstUi || byte !== prevSeg[i]) {
+              prevSeg[i] = byte;
+              for (const [mask, p] of segEls[i].paths) {
+                p.setAttribute("fill", (byte & mask) ? "#ff3b30" : "#2e1313");
+              }
+              segEls[i].dot.setAttribute("fill", (byte & 0x80) ? "#ff3b30" : "#2e1313");
+            }
+          }
+        }
+        if (m.segText !== undefined) {
+          telemetryEl.textContent = `7seg: "${m.segText}"`;
+        }
+        if (m.gold) {
+          for (let k = 0; k < 2; k++) {
+            for (let i = 0; i < 4; i++) {
+              const idx = k * 4 + i;
+              const v = m.gold[idx];
+              if (firstUi || v !== prevGold[idx]) {
+                prevGold[idx] = v;
+                const el = knobLedEls[k][i];
+                if (v > 0) {
+                  const a = Math.max(0.2, v / 255);
+                  el.style.background = `rgba(255, 200, 60, ${a.toFixed(2)})`;
+                  el.style.boxShadow = `0 0 6px rgba(255, 190, 40, ${a.toFixed(2)})`;
+                } else {
+                  el.style.background = "#272216";
+                  el.style.boxShadow = "none";
+                }
+              }
+            }
+          }
+        }
+        if (m.leds) {
+          for (let i = 0; i < ledBtns.length; i++) {
+            const on = m.leds[i] ? 1 : 0;
+            if (firstUi || on !== ledBtns[i].prev) {
+              ledBtns[i].prev = on;
+              ledBtns[i].el.classList.toggle("led-on", on === 1);
+            }
+          }
+        }
+        if (m.depth !== undefined) {
+          menuDepthEl.textContent = `depth: ${m.depth}`;
+        }
+        if (m.timerMs !== undefined) {
+          timerReadoutEl.textContent = `${m.timerMs} ms`;
+        }
+        if (m.peakL !== undefined && audioCtx) {
+          const ml = Math.min(100, Math.round(m.peakL * 1000) / 10);
+          const mr = Math.min(100, Math.round(m.peakR * 1000) / 10);
+          if (ml !== lastMeterL) { lastMeterL = ml; meterL.style.width = `${ml.toFixed(1)}%`; }
+          if (mr !== lastMeterR) { lastMeterR = mr; meterR.style.width = `${mr.toFixed(1)}%`; }
+        }
+        firstUi = false;
       }
-      requestAnimationFrame(frame);
-    });
+
+      worker.onmessage = (e) => {
+        const m = e.data;
+        if (!m || !m.type) return;
+        switch (m.type) {
+          case "ready":
+            statusEl.textContent = "Deluge WASM Ready (sync SD)";
+            audioBtn.disabled = false;
+            noteBtn.disabled = false;
+            mountSdBtn.disabled = !window.DelugeSD.hasDirectoryPicker();
+            mountOpfsBtn.disabled = !window.DelugeSD.hasOPFS();
+            break;
+          case "error":
+            statusEl.textContent = `WASM error: ${m.message}`;
+            statusEl.style.color = "#ff6b6b";
+            break;
+          case "sync-io":
+            handleSyncIo();
+            break;
+          case "ui":
+            applyUi(m);
+            break;
+          case "audio-primed":
+            if (workletNode) {
+              for (const pkt of m.chunks) {
+                workletNode.port.postMessage(pkt, [pkt.l.buffer, pkt.r.buffer]);
+              }
+            }
+            break;
+          case "audio-chunk":
+            if (workletNode) {
+              workletNode.port.postMessage({ l: m.l, r: m.r }, [m.l.buffer, m.r.buffer]);
+            }
+            break;
+          case "sd-mount-done": {
+            const resolve = mountResolvers.get(m.reqId);
+            if (resolve) {
+              mountResolvers.delete(m.reqId);
+              resolve(m.rc);
+            }
+            break;
+          }
+          case "sd-export-data": {
+            const resolve = mountResolvers.get(m.reqId);
+            if (resolve) {
+              mountResolvers.delete(m.reqId);
+              resolve(m.files);
+            }
+            break;
+          }
+        }
+      };
+
+      worker.postMessage({ type: "init", sab, ledIds });
+    })();
   </script>
 </body>
 </html>
