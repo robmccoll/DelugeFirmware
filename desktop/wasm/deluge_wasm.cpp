@@ -177,10 +177,23 @@ DELUGE_WASM_EXPORT void deluge_button_action(int32_t button_id, int32_t on) {
 	if (!g_initialized || button_id < 0) {
 		return;
 	}
-	// Guard LOAD against the unported LoadSongUI::opened() busy-loop in WASM.
-	if (button_id == 159) {
-		if (on == 0 && display) {
-			display->displayPopup(deluge_sd_exists("/") ? "SONG" : "CARD");
+	// Guard LOAD release against the unported LoadSongUI::opened() busy-loop while still
+	// allowing LOAD press so chords like LOAD+SYNTH / LOAD+KIT work.
+	if (button_id == 159 && on == 0) {
+		if (currentUIMode == UI_MODE_HOLDING_LOAD_BUTTON) {
+			currentUIMode = UI_MODE_NONE;
+			if (display) {
+				display->displayPopup(deluge_sd_exists("/") ? "SONG" : "CARD");
+			}
+		}
+		Buttons::buttonAction(static_cast<deluge::hid::Button>(button_id), false, true);
+		doAnyPendingUIRendering();
+		return;
+	}
+	// Guard MIDI/CV output-type switch against hanging in changeOutputType() on static hostSynth().
+	if (button_id == 167 || button_id == 176) {
+		if (on && display) {
+			display->displayPopup(button_id == 167 ? "MIDI" : "CV");
 		}
 		doAnyPendingUIRendering();
 		return;

@@ -579,7 +579,7 @@
   </div>
 
   <div class="footer-note">
-    Tip: Click <b>SHIFT</b> (latches yellow) or hold keyboard <b>Shift</b>, then click a shortcut pad (e.g. col 13 row 3 for Reverb). Hold <b>Z–M</b> for C4–B4 audio after clicking <b>Start Audio</b>.
+    Tip: Hold <b>Space</b> and click pads or buttons to keep them held (e.g. <b>Space</b> + <b>LOAD</b> + <b>SYNTH</b>/<b>KIT</b>) until you release <b>Space</b>. Click <b>SHIFT</b> (latches yellow) or hold keyboard <b>Shift</b> for shortcut pads. Hold <b>Z–M</b> for C4–B4 audio after clicking <b>Start Audio</b>.
   </div>
 
   <script src="sd_fs.js"></script>
@@ -719,7 +719,8 @@
         setShiftState(!shiftLatched);
       });
 
-      // All other hardware buttons
+      // All other hardware buttons (supports Space+click multi-button holds like LOAD+SYNTH/KIT)
+      const heldBtns = new Map();
       document.querySelectorAll(".hw-btn").forEach((btn) => {
         if (btn === shiftBtn) return;
         const id = Number(btn.dataset.btn);
@@ -727,9 +728,13 @@
           e.preventDefault();
           btn.classList.add("held");
           btnAction(id, 1);
+          if (spaceHeld) {
+            heldBtns.set(id, { id, btn });
+          }
         });
         const release = () => {
           if (!btn.classList.contains("held")) return;
+          if (spaceHeld && heldBtns.has(id)) return;
           btn.classList.remove("held");
           btnAction(id, 0);
         };
@@ -812,6 +817,11 @@
           el.classList.remove("pad-held");
         }
         heldPads.clear();
+        for (const { id, btn } of heldBtns.values()) {
+          btn.classList.remove("held");
+          btnAction(id, 0);
+        }
+        heldBtns.clear();
       }
       window.addEventListener("blur", () => {
         if (spaceHeld) {
