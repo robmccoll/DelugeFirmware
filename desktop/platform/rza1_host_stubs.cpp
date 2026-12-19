@@ -147,13 +147,10 @@ void ne10_fft_r2c_1d_int32_neon(void*, void*, void*, int32_t) {}
 void neon_fm_kernel(int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,int32_t) {}
 
 // FatFS internal low-level disk symbols referenced by storage_manager.cpp / audio_file_manager.cpp
-int disk_read_without_streaming_first(uint8_t, uint8_t*, uint32_t, uint32_t) { return 0; }
 int disk_status(uint8_t) { return 0; }
 int disk_write(uint8_t, const uint8_t*, uint32_t, uint32_t) { return 0; }
-DWORD clst2sect(FATFS*, DWORD) { return 0; }
 FRESULT create_name(DIR*, const TCHAR**) { return FR_OK; }
 FRESULT dir_find(DIR*) { return FR_NO_FILE; }
-DWORD get_fat_from_fs(FATFS*, DWORD) { return 0; }
 DWORD ld_clust(FATFS*, const BYTE*) { return 0; }
 DWORD ld_dword(const BYTE*) { return 0; }
 FRESULT f_rename(const TCHAR*, const TCHAR*) { return FR_OK; }
