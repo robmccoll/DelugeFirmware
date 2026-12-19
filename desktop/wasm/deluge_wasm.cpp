@@ -7,6 +7,8 @@
 #include "gui/ui_timer_manager.h"
 #include "gui/views/instrument_clip_view.h"
 #include "gui/views/view.h"
+#include "gui/ui/load/load_song_ui.h"
+#include "gui/views/session_view.h"
 #include "hid/button.h"
 #include "hid/buttons.h"
 #include "hid/display/display.h"
@@ -38,6 +40,8 @@ void functionsInit();
 #undef printf
 #endif
 #include <cstring>
+#include <new>
+#include "memory/general_memory_allocator.h"
 
 deluge::hid::Display* display = nullptr;
 
@@ -66,20 +70,13 @@ deluge::hid::display::SevenSegment& hostSevenSeg() {
 	return s;
 }
 
-Song& hostSong() {
-	static Song s{};
-	return s;
-}
+Song* g_song = nullptr;
+SoundInstrument* g_synth = nullptr;
+InstrumentClip* g_clip = nullptr;
 
-SoundInstrument& hostSynth() {
-	static SoundInstrument s{};
-	return s;
-}
-
-InstrumentClip& hostSynthClip() {
-	static InstrumentClip c{};
-	return c;
-}
+Song& hostSong() { return *g_song; }
+SoundInstrument& hostSynth() { return *g_synth; }
+InstrumentClip& hostSynthClip() { return *g_clip; }
 
 } // namespace
 
@@ -100,9 +97,15 @@ DELUGE_WASM_EXPORT void deluge_init(void) {
 	auto& seg = hostSevenSeg();
 	display = &seg;
 
-	auto& song = hostSong();
-	auto& synth = hostSynth();
-	auto& clip = hostSynthClip();
+	void* songMem = GeneralMemoryAllocator::get().allocLowSpeed(sizeof(Song));
+	void* synthMem = GeneralMemoryAllocator::get().allocLowSpeed(sizeof(SoundInstrument));
+	void* clipMem = GeneralMemoryAllocator::get().allocLowSpeed(sizeof(InstrumentClip));
+	g_song = new (songMem) Song();
+	g_synth = new (synthMem) SoundInstrument();
+	g_clip = new (clipMem) InstrumentClip(g_song);
+	auto& song = *g_song;
+	auto& synth = *g_synth;
+	auto& clip = *g_clip;
 
 	playbackHandler.midiOutClockEnabled = false;
 	currentPlaybackMode = &session;
@@ -187,14 +190,6 @@ DELUGE_WASM_EXPORT void deluge_button_action(int32_t button_id, int32_t on) {
 			}
 		}
 		Buttons::buttonAction(static_cast<deluge::hid::Button>(button_id), false, true);
-		doAnyPendingUIRendering();
-		return;
-	}
-	// Guard MIDI/CV output-type switch against hanging in changeOutputType() on static hostSynth().
-	if (button_id == 167 || button_id == 176) {
-		if (on && display) {
-			display->displayPopup(button_id == 167 ? "MIDI" : "CV");
-		}
 		doAnyPendingUIRendering();
 		return;
 	}
@@ -417,3 +412,4 @@ DELUGE_WASM_EXPORT uint32_t deluge_get_led_updates(void) {
 }
 
 } // extern "C"
+
