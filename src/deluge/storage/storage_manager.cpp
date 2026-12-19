@@ -84,6 +84,12 @@ extern void songLoaded(Song* song);
 
 // Because FATFS and FIL objects store buffers for SD read data to be read to via DMA, we have to space them apart from
 // any other data so that invalidation and stuff works
+#if defined(__EMSCRIPTEN__)
+extern "C" {
+uint32_t fatfs_posix_register_path(const char* path);
+FRESULT fatfs_posix_open_by_sclust(FIL* fp, uint32_t sclust);
+}
+#endif
 FatFS::Filesystem fileSystem;
 
 Error StorageManager::checkSpaceOnCard() {
@@ -233,8 +239,13 @@ bool StorageManager::fileExists(char const* pathName, FilePointer* fp) {
 		return false;
 	}
 
+#if defined(__EMSCRIPTEN__)
+	fp->sclust = fatfs_posix_register_path(pathName);
+	fp->objsize = fil.obj.objsize;
+#else
 	fp->sclust = fil.obj.sclust;
 	fp->objsize = fil.obj.objsize;
+#endif
 
 	f_close(&fil);
 	return true;
@@ -295,6 +306,9 @@ void StorageManager::openFilePointer(FilePointer* fp, FileReader& reader) {
 	reader.readFIL.err = 0;        /* Clear error flag */
 	reader.readFIL.sect = 0;       /* Invalidate current data sector */
 	reader.readFIL.fptr = 0;       /* Set file pointer top of the file */
+#if defined(__EMSCRIPTEN__)
+	fatfs_posix_open_by_sclust(&reader.readFIL, fp->sclust);
+#endif
 }
 
 Error StorageManager::openInstrumentFile(OutputType outputType, FilePointer* filePointer) {

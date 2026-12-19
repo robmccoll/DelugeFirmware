@@ -140,10 +140,12 @@ void String::set(String const* otherString) {
 	// if the other string has memory and it's not in the non audio region. Sharing it would have beenCloned() write a
 	// reason count into memory we don't own
 	if (sm != nullptr) {
+#if !defined(__EMSCRIPTEN__)
 		if (!(EXTERNAL_MEMORY_END - RESERVED_EXTERNAL_ALLOCATOR < (uint32_t)sm && (uint32_t)sm < EXTERNAL_MEMORY_END)) {
 			FREEZE_WITH_ERROR("S001");
 			return;
 		}
+#endif
 		// or if it doesn't have an allocation
 		if (!GeneralMemoryAllocator::get().getAllocatedSize(sm)) {
 			FREEZE_WITH_ERROR("S002");

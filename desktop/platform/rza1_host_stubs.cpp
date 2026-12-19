@@ -56,9 +56,7 @@ uint8_t intc_func_active = 0;
 void batteryLEDBlink() {}
 void inputRoutine() {}
 bool readButtonsAndPads() { return false; }
-void deleteOldSongBeforeLoadingNew() {}
 void setupBlankSong() {}
-void setUIForLoadedSong(Song*) {}
 bool isShortPress(uint32_t) { return true; }
 namespace Deluge {
 void factoryReset() {}
@@ -163,6 +161,8 @@ FRESULT f_utime(const TCHAR*, const FILINFO*) { return FR_OK; }
 
 // Real POSIX-backed FatFS::* wrapper implementations (delegates to desktop/fatfs_posix/ff_posix.cpp,
 // which serves either a native host directory or Emscripten MEMFS synced via Web File System Access API / OPFS).
+extern "C" uint32_t fatfs_posix_register_dir_entry(DIR* dp, const char* fname);
+
 namespace FatFS {
 static std::string toNullTerm(std::string_view sv) { return std::string(sv); }
 static Error mapFR(FRESULT r) { return static_cast<Error>(r); }
@@ -171,12 +171,14 @@ static Error mapFR(FRESULT r) { return static_cast<Error>(r); }
 detail_desktop::ExpectedWithTransformError<bool, Error> Filesystem::mount(BYTE opt, char const* path) {
 	FRESULT r = f_mount(nullptr, path ? path : "", opt);
 	if (r != FR_OK) return std::expected<bool, Error>{std::unexpected(mapFR(r))};
+	free_clst = 65536;
 	return std::expected<bool, Error>{true};
 }
 #else
 std::expected<bool, Error> Filesystem::mount(BYTE opt, char const* path) {
 	FRESULT r = f_mount(nullptr, path ? path : "", opt);
 	if (r != FR_OK) return std::unexpected(mapFR(r));
+	free_clst = 65536;
 	return true;
 }
 #endif
@@ -235,7 +237,10 @@ std::expected<FileInfo, Error> Directory::read() {
 std::expected<std::pair<FileInfo, FilePointer>, Error> Directory::read_and_get_filepointer() {
 	auto res = read();
 	if (!res) return std::unexpected(res.error());
-	return std::make_pair(*res, FilePointer{});
+	FilePointer fp{};
+	fp.sclust = fatfs_posix_register_dir_entry(&dir_, res->fname);
+	fp.objsize = res->fsize;
+	return std::make_pair(*res, fp);
 }
 std::expected<void, Error> mkdir(std::string_view path) {
 	std::string p = toNullTerm(path);

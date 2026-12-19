@@ -8,6 +8,9 @@
 #include "gui/views/instrument_clip_view.h"
 #include "gui/views/view.h"
 #include "gui/ui/load/load_song_ui.h"
+#include "gui/views/arranger_view.h"
+#include "gui/views/audio_clip_view.h"
+#include "gui/views/automation_view.h"
 #include "gui/views/session_view.h"
 #include "hid/button.h"
 #include "hid/buttons.h"
@@ -79,6 +82,55 @@ SoundInstrument& hostSynth() { return *g_synth; }
 InstrumentClip& hostSynthClip() { return *g_clip; }
 
 } // namespace
+
+
+void deleteOldSongBeforeLoadingNew() {
+	if (!currentSong) {
+		return;
+	}
+	currentSong->stopAllAuditioning();
+	AudioEngine::killAllVoices(true);
+	view.activeModControllableModelStack.modControllable = nullptr;
+	view.activeModControllableModelStack.setTimelineCounter(nullptr);
+	view.activeModControllableModelStack.paramManager = nullptr;
+
+	Song* toDelete = currentSong;
+	currentSong = nullptr;
+	toDelete->~Song();
+	delugeDealloc(toDelete);
+}
+
+void setUIForLoadedSong(Song* song) {
+	if (!song) {
+		return;
+	}
+	UI* newUI = &sessionView;
+	Clip* currentClip = song->getCurrentClip();
+	if (currentClip && song->inClipMinderViewOnLoad) {
+		if (currentClip->onAutomationClipView) {
+			newUI = &automationView;
+		}
+		else if (currentClip->type == ClipType::INSTRUMENT) {
+			newUI = &instrumentClipView;
+		}
+		else {
+			newUI = &audioClipView;
+		}
+	}
+	else if (song->lastClipInstanceEnteredStartPos != -1) {
+		newUI = &arrangerView;
+	}
+	setRootUILowLevel(newUI);
+	getCurrentUI()->opened();
+	if (currentClip) {
+		view.setActiveModControllableTimelineCounter(currentClip);
+	}
+	view.setLedStates();
+	view.setKnobIndicatorLevels();
+	uiNeedsRendering(newUI);
+	doAnyPendingUIRendering();
+	PadLEDs::sendOutMainPadColours();
+}
 
 extern "C" int fatfs_posix_set_root(const char* rootDir);
 
@@ -178,19 +230,6 @@ DELUGE_WASM_EXPORT void deluge_pad_action(int32_t x, int32_t y, int32_t velocity
 
 DELUGE_WASM_EXPORT void deluge_button_action(int32_t button_id, int32_t on) {
 	if (!g_initialized || button_id < 0) {
-		return;
-	}
-	// Guard LOAD release against the unported LoadSongUI::opened() busy-loop while still
-	// allowing LOAD press so chords like LOAD+SYNTH / LOAD+KIT work.
-	if (button_id == 159 && on == 0) {
-		if (currentUIMode == UI_MODE_HOLDING_LOAD_BUTTON) {
-			currentUIMode = UI_MODE_NONE;
-			if (display) {
-				display->displayPopup(deluge_sd_exists("/") ? "SONG" : "CARD");
-			}
-		}
-		Buttons::buttonAction(static_cast<deluge::hid::Button>(button_id), false, true);
-		doAnyPendingUIRendering();
 		return;
 	}
 	Buttons::buttonAction(static_cast<deluge::hid::Button>(button_id), on != 0, false);
@@ -321,9 +360,16 @@ DELUGE_WASM_EXPORT void deluge_note_on(int32_t note, int32_t velocity) {
 	}
 	static constexpr int16_t kZeroMpe[3]{0, 0, 0};
 	char msMem[MODEL_STACK_MAX_SIZE];
-	ModelStackWithThreeMainThings* ms =
-	    setupModelStackWithSong(msMem, &hostSong())->addTimelineCounter(&hostSynthClip())->addOtherTwoThingsButNoNoteRow(&hostSynth(), &hostSynthClip().paramManager);
-	hostSynth().sendNote(ms, true, note, kZeroMpe, MIDI_CHANNEL_NONE, static_cast<uint8_t>(velocity), 0, 0, 0);
+	if (!currentSong || !currentSong->getCurrentClip()) {
+		return;
+	}
+	Clip* curClip = currentSong->getCurrentClip();
+	if (curClip->output && curClip->output->type == OutputType::SYNTH) {
+		auto* curSynth = static_cast<SoundInstrument*>(curClip->output);
+		ModelStackWithThreeMainThings* ms =
+		    setupModelStackWithSong(msMem, currentSong)->addTimelineCounter(curClip)->addOtherTwoThingsButNoNoteRow(curSynth, &curClip->paramManager);
+		curSynth->sendNote(ms, true, note, kZeroMpe, MIDI_CHANNEL_NONE, static_cast<uint8_t>(velocity), 0, 0, 0);
+	}
 }
 
 DELUGE_WASM_EXPORT void deluge_note_off(int32_t note) {
@@ -332,9 +378,16 @@ DELUGE_WASM_EXPORT void deluge_note_off(int32_t note) {
 	}
 	static constexpr int16_t kZeroMpe[3]{0, 0, 0};
 	char msMem[MODEL_STACK_MAX_SIZE];
-	ModelStackWithThreeMainThings* ms =
-	    setupModelStackWithSong(msMem, &hostSong())->addTimelineCounter(&hostSynthClip())->addOtherTwoThingsButNoNoteRow(&hostSynth(), &hostSynthClip().paramManager);
-	hostSynth().sendNote(ms, false, note, kZeroMpe, MIDI_CHANNEL_NONE, 0, 0, 0, 0);
+	if (!currentSong || !currentSong->getCurrentClip()) {
+		return;
+	}
+	Clip* curClip = currentSong->getCurrentClip();
+	if (curClip->output && curClip->output->type == OutputType::SYNTH) {
+		auto* curSynth = static_cast<SoundInstrument*>(curClip->output);
+		ModelStackWithThreeMainThings* ms =
+		    setupModelStackWithSong(msMem, currentSong)->addTimelineCounter(curClip)->addOtherTwoThingsButNoNoteRow(curSynth, &curClip->paramManager);
+		curSynth->sendNote(ms, false, note, kZeroMpe, MIDI_CHANNEL_NONE, 0, 0, 0, 0);
+	}
 }
 
 DELUGE_WASM_EXPORT void deluge_get_audio_peak(float* out_l, float* out_r) {
