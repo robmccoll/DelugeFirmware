@@ -215,6 +215,8 @@ std::expected<void, Error> File::lseek(size_t offset) {
 	return {};
 }
 std::expected<void, Error> File::truncate() {
+	FRESULT r = f_truncate(&file_);
+	if (r != FR_OK) return std::unexpected(mapFR(r));
 	return {};
 }
 std::expected<Directory, Error> Directory::open(std::string_view path) {

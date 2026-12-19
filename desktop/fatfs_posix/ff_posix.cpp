@@ -319,6 +319,30 @@ FRESULT f_lseek(FIL* fp, FSIZE_t ofs) {
 	return FR_OK;
 }
 
+FRESULT f_truncate(FIL* fp) {
+	if (!fp) {
+		return FR_INVALID_OBJECT;
+	}
+	auto it = g_openFiles.find(fp);
+	if (it == g_openFiles.end() || !it->second) {
+		return FR_INVALID_OBJECT;
+	}
+	if (!(fp->flag & FA_WRITE)) {
+		return FR_DENIED;
+	}
+	FILE* f = it->second;
+	if (std::fflush(f) != 0) {
+		return FR_DISK_ERR;
+	}
+	if (::ftruncate(fileno(f), static_cast<off_t>(fp->fptr)) != 0) {
+		return FR_DISK_ERR;
+	}
+	if (fp->fptr < fp->obj.objsize) {
+		fp->obj.objsize = fp->fptr;
+	}
+	return FR_OK;
+}
+
 FRESULT f_sync(FIL* fp) {
 	if (!fp) {
 		return FR_INVALID_OBJECT;
