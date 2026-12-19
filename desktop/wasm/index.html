@@ -233,6 +233,10 @@
       transform: translateX(-50%);
       background: rgba(10, 12, 16, 0.8);
     }
+    .knob-black.held, .knob-gold.held, .knob-silver.held {
+      box-shadow: 0 0 0 2px #bae6fd, 0 0 12px rgba(56, 189, 248, 0.85), inset 0 2px 6px rgba(0,0,0,0.75);
+      transform: scale(0.96);
+    }
 
     /* 8 Gold Knob Function Buttons */
     .mod-btn-row {
@@ -780,6 +784,14 @@
           lastY = e.clientY;
           moved = false;
           el.setPointerCapture(e.pointerId);
+          if (spaceHeld && clickBtnId !== undefined) {
+            if (!heldBtns.has(clickBtnId)) {
+              el.classList.add("held");
+              btnAction(clickBtnId, 1);
+              heldBtns.set(clickBtnId, { id: clickBtnId, btn: el });
+            }
+            moved = true;
+          }
         });
         el.addEventListener("pointermove", (e) => {
           if (!dragging) return;
@@ -791,7 +803,7 @@
           }
         });
         el.addEventListener("pointerup", () => {
-          if (dragging && !moved && clickBtnId !== undefined) {
+          if (dragging && !moved && clickBtnId !== undefined && !heldBtns.has(clickBtnId)) {
             btnAction(clickBtnId, 1);
             setTimeout(() => btnAction(clickBtnId, 0), 40);
           }
