@@ -1044,7 +1044,7 @@
         const dt = now - lastTick;
         if (dt >= 33) { // ~30 Hz UI tick keeps CPU light & prevents browser stalls
           lastTick = now;
-          if (!audioCtx) step(Math.min(2048, Math.round(dt * 44.1)));
+          step(audioCtx ? 0 : Math.min(2048, Math.round(dt * 44.1)));
           renderPads();
 
           const padUpd = getPadUpdates();

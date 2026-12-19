@@ -217,13 +217,15 @@ DELUGE_WASM_EXPORT void deluge_init(void) {
 }
 
 DELUGE_WASM_EXPORT void deluge_step(int32_t samples) {
-	if (!g_initialized || samples <= 0) {
+	if (!g_initialized || samples < 0) {
 		return;
 	}
-	g_total_samples += static_cast<uint64_t>(samples);
-	AudioEngine::audioSampleTimer += static_cast<uint32_t>(samples);
-	uint32_t ms = static_cast<uint32_t>((g_total_samples * 1000ull) / 44100ull);
-	deluge::desktop::setHostSystemTimeMs(ms);
+	if (samples > 0) {
+		g_total_samples += static_cast<uint64_t>(samples);
+		AudioEngine::audioSampleTimer += static_cast<uint32_t>(samples);
+		uint32_t ms = static_cast<uint32_t>((g_total_samples * 1000ull) / 44100ull);
+		deluge::desktop::setHostSystemTimeMs(ms);
+	}
 	uiTimerManager.routine();
 	doAnyPendingUIRendering();
 }
