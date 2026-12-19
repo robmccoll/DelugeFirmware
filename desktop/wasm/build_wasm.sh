@@ -21,7 +21,7 @@ COMMON_INCLUDES=(
 	-Isrc/deluge/version
 	-Ibuild/src/deluge
 	-Ibuild/src/deluge/version
-	-I/tmp/simde/simde
+	-I"${SIMDE_DIR:-/tmp/simde}/simde"
 	-Ibuild/_deps/argon-src/include
 	-Ibuild/_deps/etl-src/include
 )
