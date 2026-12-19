@@ -96,6 +96,11 @@ void deleteOldSongBeforeLoadingNew() {
 
 	Song* toDelete = currentSong;
 	currentSong = nullptr;
+	if (toDelete == g_song) {
+		g_song = nullptr;
+		g_synth = nullptr;
+		g_clip = nullptr;
+	}
 	toDelete->~Song();
 	delugeDealloc(toDelete);
 }
@@ -152,6 +157,12 @@ DELUGE_WASM_EXPORT void deluge_init(void) {
 	void* songMem = GeneralMemoryAllocator::get().allocLowSpeed(sizeof(Song));
 	void* synthMem = GeneralMemoryAllocator::get().allocLowSpeed(sizeof(SoundInstrument));
 	void* clipMem = GeneralMemoryAllocator::get().allocLowSpeed(sizeof(InstrumentClip));
+	if (!songMem || !synthMem || !clipMem) {
+		if (songMem) delugeDealloc(songMem);
+		if (synthMem) delugeDealloc(synthMem);
+		if (clipMem) delugeDealloc(clipMem);
+		return;
+	}
 	g_song = new (songMem) Song();
 	g_synth = new (synthMem) SoundInstrument();
 	g_clip = new (clipMem) InstrumentClip(g_song);
@@ -339,14 +350,12 @@ DELUGE_WASM_EXPORT int32_t deluge_render_audio(float* out_interleaved_lr, int32_
 
 		rendered += chunk;
 		g_total_samples += static_cast<uint64_t>(chunk);
-		uint32_t ms = static_cast<uint32_t>((g_total_samples * 1000ull) / 44100ull);
-		deluge::desktop::setHostSystemTimeMs(ms);
 	}
 
+	const uint32_t ms = static_cast<uint32_t>((g_total_samples * 1000ull) / 44100ull);
+	deluge::desktop::setHostSystemTimeMs(ms);
 	g_last_peak_l = peakL;
 	g_last_peak_r = peakR;
-	uiTimerManager.routine();
-	doAnyPendingUIRendering();
 	return rendered;
 }
 
@@ -414,9 +423,15 @@ DELUGE_WASM_EXPORT const uint8_t* deluge_get_seven_seg_bytes(void) {
 }
 
 DELUGE_WASM_EXPORT const char* deluge_get_seven_seg_text(void) {
-	std::string s = deluge::desktop::virtualPIC().sevenSegString();
-	const size_t n = (s.size() < sizeof(g_seven_seg_text_buf) - 1) ? s.size() : (sizeof(g_seven_seg_text_buf) - 1);
-	std::memcpy(g_seven_seg_text_buf, s.data(), n);
+	const auto& seg = deluge::desktop::virtualPIC().sevenSeg;
+	size_t n = 0;
+	for (uint8_t b : seg) {
+		if (n + 1 >= sizeof(g_seven_seg_text_buf)) break;
+		g_seven_seg_text_buf[n++] = deluge::desktop::VirtualPICState::decode7SegChar(b);
+		if ((b & 0x80u) && n + 1 < sizeof(g_seven_seg_text_buf)) {
+			g_seven_seg_text_buf[n++] = '.';
+		}
+	}
 	g_seven_seg_text_buf[n] = '\0';
 	return g_seven_seg_text_buf;
 }

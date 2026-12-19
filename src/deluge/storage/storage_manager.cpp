@@ -307,7 +307,9 @@ void StorageManager::openFilePointer(FilePointer* fp, FileReader& reader) {
 	reader.readFIL.sect = 0;       /* Invalidate current data sector */
 	reader.readFIL.fptr = 0;       /* Set file pointer top of the file */
 #if defined(__EMSCRIPTEN__)
-	fatfs_posix_open_by_sclust(&reader.readFIL, fp->sclust);
+	if (FRESULT fr = fatfs_posix_open_by_sclust(&reader.readFIL, fp->sclust); fr != FR_OK) {
+		reader.readFIL.err = static_cast<BYTE>(fr);
+	}
 #endif
 }
 

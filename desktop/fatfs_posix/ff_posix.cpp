@@ -9,6 +9,7 @@
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <deque>
 #include <vector>
 #include <unordered_map>
 #include <unordered_set>
@@ -18,6 +19,7 @@ namespace {
 std::string g_sdRoot;
 struct PosixDirState { POSIX_DIR* dp = nullptr; std::string basePath; };
 std::unordered_map<void*, PosixDirState> g_openDirs;
+std::deque<void*> g_openDirOrder;
 uint32_t g_nextSclust = 1;
 std::unordered_map<uint32_t, std::string> g_sclustToPath;
 std::unordered_map<std::string, uint32_t> g_pathToSclust;
@@ -138,6 +140,16 @@ FRESULT fatfs_posix_set_root(const char* rootDir) {
 	while (g_sdRoot.size() > 1 && g_sdRoot.back() == '/') {
 		g_sdRoot.pop_back();
 	}
+	for (auto& kv : g_openDirs) {
+		if (kv.second.dp) {
+			::closedir(kv.second.dp);
+		}
+	}
+	g_openDirs.clear();
+	g_openDirOrder.clear();
+	g_sclustToPath.clear();
+	g_pathToSclust.clear();
+	g_nextSclust = 1;
 	return FR_OK;
 }
 
@@ -315,12 +327,19 @@ FRESULT f_opendir(DIR* dp, const TCHAR* path) {
 	if (!d) {
 		return FR_NO_PATH;
 	}
-	if (g_openDirs.size() >= 16) {
-		auto old = g_openDirs.begin();
-		::closedir(old->second.dp);
-		g_openDirs.erase(old);
+	while (g_openDirs.size() >= 16 && !g_openDirOrder.empty()) {
+		void* oldestKey = g_openDirOrder.front();
+		g_openDirOrder.pop_front();
+		auto old = g_openDirs.find(oldestKey);
+		if (old != g_openDirs.end()) {
+			if (old->second.dp) {
+				::closedir(old->second.dp);
+			}
+			g_openDirs.erase(old);
+		}
 	}
 	g_openDirs[d] = PosixDirState{d, host};
+	g_openDirOrder.push_back(d);
 	dp->dp = d;
 	return FR_OK;
 }
@@ -378,7 +397,15 @@ FRESULT f_unlink(const TCHAR* path) {
 	if (host.empty()) {
 		return FR_NO_FILE;
 	}
-	return (::unlink(host.c_str()) == 0) ? FR_OK : FR_DENIED;
+	if (::unlink(host.c_str()) != 0) {
+		return FR_DENIED;
+	}
+	auto it = g_pathToSclust.find(host);
+	if (it != g_pathToSclust.end()) {
+		g_sclustToPath.erase(it->second);
+		g_pathToSclust.erase(it);
+	}
+	return FR_OK;
 }
 
 

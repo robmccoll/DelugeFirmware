@@ -697,6 +697,10 @@
       const getMenuDepth = Module._deluge_get_menu_depth;
       const getTimer = Module._deluge_get_audio_sample_timer;
       const getPeak = Module._deluge_get_audio_peak;
+      const getPadUpdates = Module._deluge_get_pad_updates;
+      const getSegUpdates = Module._deluge_get_seven_seg_updates;
+      const getGoldUpdates = Module._deluge_get_gold_knob_updates;
+      const getLedUpdates = Module._deluge_get_led_updates;
       const noteOn = Module._deluge_note_on;
       const noteOff = Module._deluge_note_off;
 
@@ -938,6 +942,11 @@
       let firstFrame = true;
       let lastText = "";
       let lastDepth = -1;
+      let lastTimerMs = -1;
+      let lastPadUpd = -1;
+      let lastSegUpd = -1;
+      let lastGoldUpd = -1;
+      let lastLedUpd = -1;
       let lastTick = performance.now();
 
       function frame(now) {
@@ -947,78 +956,98 @@
           if (!audioCtx) step(Math.min(2048, Math.round(dt * 44.1)));
           renderPads();
 
-          const rgbPtr = getPadsPtr();
-          const rgb = Module.HEAPU8.subarray(rgbPtr, rgbPtr + 18 * 8 * 3);
-          for (let i = 0; i < 18 * 8; i++) {
-            const idx = i * 3;
-            const r = rgb[idx], g = rgb[idx + 1], b = rgb[idx + 2];
-            if (firstFrame || r !== prevRgb[idx] || g !== prevRgb[idx + 1] || b !== prevRgb[idx + 2]) {
-              prevRgb[idx] = r; prevRgb[idx + 1] = g; prevRgb[idx + 2] = b;
-              const el = padEls[i];
-              if (r | g | b) {
-                el.style.background = `rgb(${r},${g},${b})`;
-                el.style.boxShadow = `0 0 8px rgba(${r},${g},${b},0.65), inset 0 -2px 4px rgba(0,0,0,0.25)`;
-              } else {
-                el.style.background = "#232730";
-                el.style.boxShadow = "inset 0 -2px 4px rgba(0,0,0,0.55)";
-              }
-            }
-          }
-
-          const segPtr = getSegBytesPtr();
-          const seg = Module.HEAPU8.subarray(segPtr, segPtr + 4);
-          for (let i = 0; i < 4; i++) {
-            const byte = seg[i];
-            if (firstFrame || byte !== prevSeg[i]) {
-              prevSeg[i] = byte;
-              for (const [mask, p] of segEls[i].paths) {
-                p.setAttribute("fill", (byte & mask) ? "#ff3b30" : "#2e1313");
-              }
-              segEls[i].dot.setAttribute("fill", (byte & 0x80) ? "#ff3b30" : "#2e1313");
-            }
-          }
-
-          const gkPtr = getGoldPtr();
-          const gk = Module.HEAPU8.subarray(gkPtr, gkPtr + 8);
-          for (let k = 0; k < 2; k++) {
-            for (let i = 0; i < 4; i++) {
-              const idx = k * 4 + i;
-              const v = gk[idx];
-              if (firstFrame || v !== prevGold[idx]) {
-                prevGold[idx] = v;
-                const el = knobLedEls[k][i];
-                if (v > 0) {
-                  const a = Math.max(0.2, v / 255);
-                  el.style.background = `rgba(255, 200, 60, ${a.toFixed(2)})`;
-                  el.style.boxShadow = `0 0 6px rgba(255, 190, 40, ${a.toFixed(2)})`;
+          const padUpd = getPadUpdates();
+          if (firstFrame || padUpd !== lastPadUpd) {
+            lastPadUpd = padUpd;
+            const rgbPtr = getPadsPtr();
+            const rgb = Module.HEAPU8.subarray(rgbPtr, rgbPtr + 18 * 8 * 3);
+            for (let i = 0; i < 18 * 8; i++) {
+              const idx = i * 3;
+              const r = rgb[idx], g = rgb[idx + 1], b = rgb[idx + 2];
+              if (firstFrame || r !== prevRgb[idx] || g !== prevRgb[idx + 1] || b !== prevRgb[idx + 2]) {
+                prevRgb[idx] = r; prevRgb[idx + 1] = g; prevRgb[idx + 2] = b;
+                const el = padEls[i];
+                if (r | g | b) {
+                  el.style.background = `rgb(${r},${g},${b})`;
+                  el.style.boxShadow = `0 0 8px rgba(${r},${g},${b},0.65), inset 0 -2px 4px rgba(0,0,0,0.25)`;
                 } else {
-                  el.style.background = "#272216";
-                  el.style.boxShadow = "none";
+                  el.style.background = "#232730";
+                  el.style.boxShadow = "inset 0 -2px 4px rgba(0,0,0,0.55)";
                 }
               }
             }
           }
 
-          for (let i = 0; i < ledBtns.length; i++) {
-            const b = ledBtns[i];
-            const on = getLedState(b.idx) ? 1 : 0;
-            if (firstFrame || on !== b.prev) {
-              b.prev = on;
-              b.el.classList.toggle("led-on", on === 1);
+          const segUpd = getSegUpdates();
+          if (firstFrame || segUpd !== lastSegUpd) {
+            lastSegUpd = segUpd;
+            const segPtr = getSegBytesPtr();
+            const seg = Module.HEAPU8.subarray(segPtr, segPtr + 4);
+            for (let i = 0; i < 4; i++) {
+              const byte = seg[i];
+              if (firstFrame || byte !== prevSeg[i]) {
+                prevSeg[i] = byte;
+                for (const [mask, p] of segEls[i].paths) {
+                  p.setAttribute("fill", (byte & mask) ? "#ff3b30" : "#2e1313");
+                }
+                segEls[i].dot.setAttribute("fill", (byte & 0x80) ? "#ff3b30" : "#2e1313");
+              }
+            }
+            const text = Module.UTF8ToString(getSegTextPtr());
+            if (text !== lastText) {
+              lastText = text;
+              telemetryEl.textContent = `7seg: "${text}"`;
             }
           }
 
-          const text = Module.UTF8ToString(getSegTextPtr());
-          if (text !== lastText) {
-            lastText = text;
-            telemetryEl.textContent = `7seg: "${text}"`;
+          const goldUpd = getGoldUpdates();
+          if (firstFrame || goldUpd !== lastGoldUpd) {
+            lastGoldUpd = goldUpd;
+            const gkPtr = getGoldPtr();
+            const gk = Module.HEAPU8.subarray(gkPtr, gkPtr + 8);
+            for (let k = 0; k < 2; k++) {
+              for (let i = 0; i < 4; i++) {
+                const idx = k * 4 + i;
+                const v = gk[idx];
+                if (firstFrame || v !== prevGold[idx]) {
+                  prevGold[idx] = v;
+                  const el = knobLedEls[k][i];
+                  if (v > 0) {
+                    const a = Math.max(0.2, v / 255);
+                    el.style.background = `rgba(255, 200, 60, ${a.toFixed(2)})`;
+                    el.style.boxShadow = `0 0 6px rgba(255, 190, 40, ${a.toFixed(2)})`;
+                  } else {
+                    el.style.background = "#272216";
+                    el.style.boxShadow = "none";
+                  }
+                }
+              }
+            }
           }
+
+          const ledUpd = getLedUpdates();
+          if (firstFrame || ledUpd !== lastLedUpd) {
+            lastLedUpd = ledUpd;
+            for (let i = 0; i < ledBtns.length; i++) {
+              const b = ledBtns[i];
+              const on = getLedState(b.idx) ? 1 : 0;
+              if (firstFrame || on !== b.prev) {
+                b.prev = on;
+                b.el.classList.toggle("led-on", on === 1);
+              }
+            }
+          }
+
           const depth = getMenuDepth();
           if (depth !== lastDepth) {
             lastDepth = depth;
             menuDepthEl.textContent = `depth: ${depth}`;
           }
-          timerReadoutEl.textContent = `${Math.round(getTimer() / 44.1)} ms`;
+          const timerMs = Math.round(getTimer() / 44.1);
+          if (timerMs !== lastTimerMs) {
+            lastTimerMs = timerMs;
+            timerReadoutEl.textContent = `${timerMs} ms`;
+          }
           firstFrame = false;
         }
         requestAnimationFrame(frame);
