@@ -140,7 +140,13 @@ void String::set(String const* otherString) {
 	// if the other string has memory and it's not in the non audio region. Sharing it would have beenCloned() write a
 	// reason count into memory we don't own
 	if (sm != nullptr) {
-		if (!(EXTERNAL_MEMORY_END - RESERVED_EXTERNAL_ALLOCATOR < (uint32_t)sm && (uint32_t)sm < EXTERNAL_MEMORY_END)) {
+		auto& gma = GeneralMemoryAllocator::get();
+		const uintptr_t addr = reinterpret_cast<uintptr_t>(sm);
+		const bool inExternal =
+		    (addr >= gma.regions[MEMORY_REGION_EXTERNAL].start && addr < gma.regions[MEMORY_REGION_EXTERNAL].end)
+		    || (addr >= gma.regions[MEMORY_REGION_EXTERNAL_SMALL].start
+		        && addr < gma.regions[MEMORY_REGION_EXTERNAL_SMALL].end);
+		if (!inExternal) {
 			FREEZE_WITH_ERROR("S001");
 			return;
 		}

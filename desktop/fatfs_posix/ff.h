@@ -15,7 +15,7 @@ using BYTE = uint8_t;
 using UINT = unsigned int;
 using WORD = uint16_t;
 using DWORD = uint32_t;
-using FSIZE_t = uint64_t;
+using FSIZE_t = uint32_t;
 using TCHAR = char;
 
 enum FRESULT {
@@ -73,6 +73,7 @@ struct FILINFO {
 	WORD fdate;
 	WORD ftime;
 	BYTE fattrib;
+	TCHAR altname[13];
 	TCHAR fname[256];
 };
 

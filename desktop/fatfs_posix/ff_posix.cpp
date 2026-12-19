@@ -9,11 +9,32 @@
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <deque>
 #include <vector>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace {
 
 std::string g_sdRoot;
+struct PosixDirState { POSIX_DIR* dp = nullptr; std::string basePath; };
+std::unordered_map<void*, PosixDirState> g_openDirs;
+std::deque<void*> g_openDirOrder;
+uint32_t g_nextSclust = 1;
+std::unordered_map<uint32_t, std::string> g_sclustToPath;
+std::unordered_map<std::string, uint32_t> g_pathToSclust;
+std::unordered_set<FILE*> g_validFiles;
+
+uint32_t registerHostPath(const std::string& fullPath) {
+	auto it = g_pathToSclust.find(fullPath);
+	if (it != g_pathToSclust.end()) {
+		return it->second;
+	}
+	uint32_t id = g_nextSclust++;
+	g_pathToSclust[fullPath] = id;
+	g_sclustToPath[id] = fullPath;
+	return id;
+}
 
 bool iequals(const std::string& a, const std::string& b) {
 	if (a.size() != b.size()) {
@@ -119,6 +140,16 @@ FRESULT fatfs_posix_set_root(const char* rootDir) {
 	while (g_sdRoot.size() > 1 && g_sdRoot.back() == '/') {
 		g_sdRoot.pop_back();
 	}
+	for (auto& kv : g_openDirs) {
+		if (kv.second.dp) {
+			::closedir(kv.second.dp);
+		}
+	}
+	g_openDirs.clear();
+	g_openDirOrder.clear();
+	g_sclustToPath.clear();
+	g_pathToSclust.clear();
+	g_nextSclust = 1;
 	return FR_OK;
 }
 
@@ -147,7 +178,7 @@ FRESULT f_open(FIL* fp, const TCHAR* path, BYTE mode) {
 	const bool create = (mode & (FA_CREATE_NEW | FA_CREATE_ALWAYS | FA_OPEN_ALWAYS | FA_OPEN_APPEND)) != 0;
 	std::string host = resolveHostPath(path, create);
 	if (host.empty()) {
-		return FR_NO_FILE;
+		return create ? FR_NO_PATH : FR_NO_FILE;
 	}
 
 	const char* fmode = "rb";
@@ -185,6 +216,7 @@ FRESULT f_open(FIL* fp, const TCHAR* path, BYTE mode) {
 			fp->fptr = 0;
 		}
 	}
+	g_validFiles.insert(f);
 	fp->fp = f;
 	fp->flag = mode;
 	return FR_OK;
@@ -194,7 +226,10 @@ FRESULT f_close(FIL* fp) {
 	if (!fp || !fp->fp) {
 		return FR_INVALID_OBJECT;
 	}
-	std::fclose(static_cast<FILE*>(fp->fp));
+	FILE* f = static_cast<FILE*>(fp->fp);
+	if (g_validFiles.erase(f)) {
+		std::fclose(f);
+	}
 	fp->fp = nullptr;
 	return FR_OK;
 }
@@ -206,7 +241,11 @@ FRESULT f_read(FIL* fp, void* buff, UINT btr, UINT* br) {
 	if (!fp || !fp->fp || !buff) {
 		return FR_INVALID_OBJECT;
 	}
-	size_t n = std::fread(buff, 1, btr, static_cast<FILE*>(fp->fp));
+	FILE* f = static_cast<FILE*>(fp->fp);
+	if (!g_validFiles.count(f)) {
+		return FR_INVALID_OBJECT;
+	}
+	size_t n = std::fread(buff, 1, btr, f);
 	fp->fptr += n;
 	if (br) {
 		*br = static_cast<UINT>(n);
@@ -221,7 +260,11 @@ FRESULT f_write(FIL* fp, const void* buff, UINT btw, UINT* bw) {
 	if (!fp || !fp->fp || !buff) {
 		return FR_INVALID_OBJECT;
 	}
-	size_t n = std::fwrite(buff, 1, btw, static_cast<FILE*>(fp->fp));
+	FILE* f = static_cast<FILE*>(fp->fp);
+	if (!g_validFiles.count(f)) {
+		return FR_INVALID_OBJECT;
+	}
+	size_t n = std::fwrite(buff, 1, btw, f);
 	fp->fptr += n;
 	if (fp->fptr > fp->fsize) {
 		fp->fsize = fp->fptr;
@@ -236,7 +279,8 @@ FRESULT f_lseek(FIL* fp, FSIZE_t ofs) {
 	if (!fp || !fp->fp) {
 		return FR_INVALID_OBJECT;
 	}
-	if (std::fseek(static_cast<FILE*>(fp->fp), static_cast<long>(ofs), SEEK_SET) != 0) {
+	FILE* f = static_cast<FILE*>(fp->fp);
+	if (!g_validFiles.count(f) || std::fseek(f, static_cast<long>(ofs), SEEK_SET) != 0) {
 		return FR_DISK_ERR;
 	}
 	fp->fptr = ofs;
@@ -275,7 +319,6 @@ FRESULT f_opendir(DIR* dp, const TCHAR* path) {
 	if (!dp || !path) {
 		return FR_INVALID_PARAMETER;
 	}
-	*dp = {};
 	std::string host = resolveHostPath(path, false);
 	if (host.empty()) {
 		return FR_NO_PATH;
@@ -284,21 +327,37 @@ FRESULT f_opendir(DIR* dp, const TCHAR* path) {
 	if (!d) {
 		return FR_NO_PATH;
 	}
+	while (g_openDirs.size() >= 16 && !g_openDirOrder.empty()) {
+		void* oldestKey = g_openDirOrder.front();
+		g_openDirOrder.pop_front();
+		auto old = g_openDirs.find(oldestKey);
+		if (old != g_openDirs.end()) {
+			if (old->second.dp) {
+				::closedir(old->second.dp);
+			}
+			g_openDirs.erase(old);
+		}
+	}
+	g_openDirs[d] = PosixDirState{d, host};
+	g_openDirOrder.push_back(d);
 	dp->dp = d;
-	std::strncpy(dp->basePath, host.c_str(), sizeof(dp->basePath) - 1);
 	return FR_OK;
 }
 
 FRESULT f_readdir(DIR* dp, FILINFO* fno) {
-	if (!dp || !dp->dp || !fno) {
+	if (!dp || !fno) {
+		return FR_INVALID_OBJECT;
+	}
+	auto it = g_openDirs.find(dp->dp);
+	if (it == g_openDirs.end() || !it->second.dp) {
 		return FR_INVALID_OBJECT;
 	}
 	*fno = {};
-	while (struct dirent* ent = ::readdir(static_cast<POSIX_DIR*>(dp->dp))) {
+	while (struct dirent* ent = ::readdir(it->second.dp)) {
 		if (std::strcmp(ent->d_name, ".") == 0 || std::strcmp(ent->d_name, "..") == 0) {
 			continue;
 		}
-		std::string full = std::string(dp->basePath) + "/" + ent->d_name;
+		std::string full = it->second.basePath + "/" + ent->d_name;
 		struct stat st{};
 		if (stat(full.c_str(), &st) == 0) {
 			fno->fsize = static_cast<FSIZE_t>(st.st_size);
@@ -312,11 +371,10 @@ FRESULT f_readdir(DIR* dp, FILINFO* fno) {
 }
 
 FRESULT f_closedir(DIR* dp) {
-	if (!dp || !dp->dp) {
-		return FR_INVALID_OBJECT;
-	}
-	::closedir(static_cast<POSIX_DIR*>(dp->dp));
-	dp->dp = nullptr;
+	// FatFS::Directory has a ~Directory() calling f_closedir() with no move constructor,
+	// so returning Directory by value closes the temporary copy immediately.
+	// Keep the POSIX DIR* handle alive in g_openDirs (bounded to 16 entries on f_opendir).
+	(void)dp;
 	return FR_OK;
 }
 
@@ -339,7 +397,64 @@ FRESULT f_unlink(const TCHAR* path) {
 	if (host.empty()) {
 		return FR_NO_FILE;
 	}
-	return (::unlink(host.c_str()) == 0) ? FR_OK : FR_DENIED;
+	if (::unlink(host.c_str()) != 0) {
+		return FR_DENIED;
+	}
+	auto it = g_pathToSclust.find(host);
+	if (it != g_pathToSclust.end()) {
+		g_sclustToPath.erase(it->second);
+		g_pathToSclust.erase(it);
+	}
+	return FR_OK;
+}
+
+
+uint32_t fatfs_posix_register_dir_entry(DIR* dp, const char* fname) {
+	if (!dp || !fname || !fname[0]) {
+		return 0;
+	}
+	auto it = g_openDirs.find(dp->dp);
+	if (it == g_openDirs.end()) {
+		return 0;
+	}
+	std::string full = it->second.basePath + "/" + fname;
+	return registerHostPath(full);
+}
+
+uint32_t fatfs_posix_register_path(const char* path) {
+	if (!path || !path[0]) {
+		return 0;
+	}
+	std::string host = resolveHostPath(path, false);
+	if (host.empty()) {
+		return 0;
+	}
+	return registerHostPath(host);
+}
+
+FRESULT fatfs_posix_open_by_sclust(FIL* fp, uint32_t sclust) {
+	if (!fp || sclust == 0) {
+		return FR_INVALID_OBJECT;
+	}
+	auto it = g_sclustToPath.find(sclust);
+	if (it == g_sclustToPath.end()) {
+		return FR_NO_FILE;
+	}
+	FILE* f = std::fopen(it->second.c_str(), "rb");
+	if (!f) {
+		return FR_NO_FILE;
+	}
+	long sz = 0;
+	if (std::fseek(f, 0, SEEK_END) == 0) {
+		sz = std::ftell(f);
+		std::fseek(f, 0, SEEK_SET);
+	}
+	g_validFiles.insert(f);
+	fp->fp = f;
+	fp->fptr = 0;
+	fp->fsize = (sz > 0) ? static_cast<FSIZE_t>(sz) : 0;
+	fp->flag = FA_READ;
+	return FR_OK;
 }
 
 } // extern "C"
