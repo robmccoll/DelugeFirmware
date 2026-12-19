@@ -84,7 +84,7 @@ uint32_t msToSlowTimerCount(uint32_t ms) { return ms * 33; }
 
 int32_t R_INTC_Enable(uint16_t) { return 0; }
 void R_RSPI_SendBasic32(uint32_t, uint32_t) {}
-int32_t R_SFLASH_ByteProgram(uint32_t, uint8_t*, int32_t) { return 0; }
+int32_t R_SFLASH_ByteProgram(uint32_t, uint8_t*, int32_t, uint32_t, uint32_t, uint8_t, uint8_t) { return 0; }
 int32_t R_SFLASH_ByteRead(uint32_t, uint8_t*, int32_t, int32_t, int32_t, int32_t, int32_t) { return 0; }
 int32_t R_SFLASH_EraseSector(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) { return 0; }
 
@@ -107,7 +107,7 @@ void routineForSD() {}
 
 void uartFlushIfNotSending(int32_t) {}
 bool uartGetChar(int32_t, char*) { return false; }
-bool uartGetCharWithTiming(int32_t, char*, uint32_t*) { return false; }
+uint32_t* uartGetCharWithTiming(int32_t, char*) { return nullptr; }
 int32_t uartGetTxBufferFullnessByItem(int32_t) { return 0; }
 int32_t uartGetTxBufferSpace(int32_t) { return 4096; }
 alignas(64) static int32_t g_virtual_ssi_tx[SSI_TX_BUFFER_NUM_SAMPLES * NUM_MONO_OUTPUT_CHANNELS]{};
@@ -140,7 +140,7 @@ void usb_receive_start_rohan_midi(int32_t) {}
 void usb_send_start_rohan(int32_t, int32_t, int32_t, int32_t) {}
 
 void* ne10_fft_alloc_r2c_int32(int32_t) { return nullptr; }
-void ne10_fft_c2r_1d_int32_neon(void*, void*, void*) {}
+void ne10_fft_c2r_1d_int32_neon(void*, void*, void*, int32_t) {}
 void ne10_fft_r2c_1d_int32_neon(void*, void*, void*, int32_t) {}
 void neon_fm_kernel(int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,int32_t) {}
 

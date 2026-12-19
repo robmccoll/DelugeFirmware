@@ -903,27 +903,118 @@
       // WebAudio (44.1 kHz stereo)
       let audioCtx = null;
       let audioPtr = 0;
+      let latestPeakL = 0;
+      let latestPeakR = 0;
+      let lastMeterL = -1;
+      let lastMeterR = -1;
       const peakPtr = Module._malloc(8);
-      audioBtn.addEventListener("click", () => {
+      const workletSource = `
+        class DelugeRingProcessor extends AudioWorkletProcessor {
+          constructor() {
+            super();
+            this.queue = [];
+            this.offset = 0;
+            this.buffered = 0;
+            this.lowWater = 1536;
+            this.chunkFrames = 512;
+            this.pullPending = false;
+            this.port.onmessage = (e) => {
+              const d = e.data;
+              if (d && d.l && d.r) {
+                this.queue.push(d);
+                this.buffered += d.l.length;
+                this.pullPending = false;
+              }
+            };
+          }
+          process(_inputs, outputs) {
+            const out = outputs[0];
+            if (!out || out.length < 2) return true;
+            const outL = out[0];
+            const outR = out[1];
+            const needed = outL.length;
+            let written = 0;
+            while (written < needed && this.queue.length > 0) {
+              const head = this.queue[0];
+              const avail = head.l.length - this.offset;
+              const copy = Math.min(avail, needed - written);
+              outL.set(head.l.subarray(this.offset, this.offset + copy), written);
+              outR.set(head.r.subarray(this.offset, this.offset + copy), written);
+              this.offset += copy;
+              this.buffered -= copy;
+              written += copy;
+              if (this.offset >= head.l.length) {
+                this.queue.shift();
+                this.offset = 0;
+              }
+            }
+            if (written < needed) {
+              outL.fill(0, written);
+              outR.fill(0, written);
+            }
+            if (this.buffered < this.lowWater && !this.pullPending) {
+              this.pullPending = true;
+              this.port.postMessage({ pull: this.chunkFrames });
+            }
+            return true;
+          }
+        }
+        registerProcessor("deluge-ring-processor", DelugeRingProcessor);
+      `;
+
+      function renderChunkToTransfer(bufSize) {
+        renderAudio(audioPtr, bufSize);
+        const f32 = Module.HEAPF32.subarray(audioPtr >> 2, (audioPtr >> 2) + bufSize * 2);
+        const l = new Float32Array(bufSize);
+        const r = new Float32Array(bufSize);
+        for (let i = 0; i < bufSize; i++) {
+          l[i] = f32[i * 2];
+          r[i] = f32[i * 2 + 1];
+        }
+        getPeak(peakPtr, peakPtr + 4);
+        latestPeakL = Module.HEAPF32[peakPtr >> 2];
+        latestPeakR = Module.HEAPF32[(peakPtr >> 2) + 1];
+        return { l, r };
+      }
+
+      audioBtn.addEventListener("click", async () => {
         if (audioCtx) return;
         audioCtx = new AudioContext({ sampleRate: 44100 });
         const bufSize = 512;
         audioPtr = Module._malloc(bufSize * 2 * 4);
+        if (audioCtx.audioWorklet && typeof AudioWorkletNode !== "undefined") {
+          const blobUrl = URL.createObjectURL(new Blob([workletSource], { type: "application/javascript" }));
+          try {
+            await audioCtx.audioWorklet.addModule(blobUrl);
+            const node = new AudioWorkletNode(audioCtx, "deluge-ring-processor", {
+              numberOfInputs: 0,
+              numberOfOutputs: 1,
+              outputChannelCount: [2],
+            });
+            node.port.onmessage = (e) => {
+              if (e.data && e.data.pull) {
+                const pkt = renderChunkToTransfer(e.data.pull);
+                node.port.postMessage(pkt, [pkt.l.buffer, pkt.r.buffer]);
+              }
+            };
+            // Prime 3 chunks (~35 ms) so playback starts glitch-free.
+            for (let i = 0; i < 3; i++) {
+              const pkt = renderChunkToTransfer(bufSize);
+              node.port.postMessage(pkt, [pkt.l.buffer, pkt.r.buffer]);
+            }
+            node.connect(audioCtx.destination);
+            audioBtn.textContent = "Audio Running";
+            audioBtn.disabled = true;
+            return;
+          } finally {
+            URL.revokeObjectURL(blobUrl);
+          }
+        }
         const proc = audioCtx.createScriptProcessor(bufSize, 0, 2);
         proc.onaudioprocess = (ev) => {
-          renderAudio(audioPtr, bufSize);
-          const f32 = Module.HEAPF32.subarray(audioPtr >> 2, (audioPtr >> 2) + bufSize * 2);
-          const outL = ev.outputBuffer.getChannelData(0);
-          const outR = ev.outputBuffer.getChannelData(1);
-          for (let i = 0; i < bufSize; i++) {
-            outL[i] = f32[i * 2];
-            outR[i] = f32[i * 2 + 1];
-          }
-          getPeak(peakPtr, peakPtr + 4);
-          const pl = Module.HEAPF32[peakPtr >> 2];
-          const pr = Module.HEAPF32[(peakPtr >> 2) + 1];
-          meterL.style.width = `${Math.min(100, pl * 100).toFixed(1)}%`;
-          meterR.style.width = `${Math.min(100, pr * 100).toFixed(1)}%`;
+          const pkt = renderChunkToTransfer(bufSize);
+          ev.outputBuffer.getChannelData(0).set(pkt.l);
+          ev.outputBuffer.getChannelData(1).set(pkt.r);
         };
         proc.connect(audioCtx.destination);
         audioBtn.textContent = "Audio Running";
@@ -1047,6 +1138,18 @@
           if (timerMs !== lastTimerMs) {
             lastTimerMs = timerMs;
             timerReadoutEl.textContent = `${timerMs} ms`;
+          }
+          if (audioCtx) {
+            const ml = Math.min(100, Math.round(latestPeakL * 1000) / 10);
+            const mr = Math.min(100, Math.round(latestPeakR * 1000) / 10);
+            if (ml !== lastMeterL) {
+              lastMeterL = ml;
+              meterL.style.width = `${ml.toFixed(1)}%`;
+            }
+            if (mr !== lastMeterR) {
+              lastMeterR = mr;
+              meterR.style.width = `${mr.toFixed(1)}%`;
+            }
           }
           firstFrame = false;
         }
