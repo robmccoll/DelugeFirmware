@@ -135,11 +135,11 @@ void ModFXProcessor::processModFX(std::span<StereoSample> buffer, const ModFXTyp
 		if (modFXType == ModFXType::VOCODER || modFXType == ModFXType::PITCH_SHIFT
 		    || modFXType == ModFXType::ENSEMBLE || modFXType == ModFXType::GLUE_EQ
 		    || modFXType == ModFXType::GLITCH_STUT) {
-			processRoyksoppFX(modFXType, buffer, modFXRate, modFXDepth, unpatchedParams);
+			processElectronicFX(modFXType, buffer, modFXRate, modFXDepth, unpatchedParams);
 			return;
 		}
 		if (modFXType == ModFXType::DRIFT || modFXType == ModFXType::BLOOM || modFXType == ModFXType::CAB_SIM) {
-			processTychoFX(modFXType, buffer, modFXRate, modFXDepth, unpatchedParams);
+			processAmbientFX(modFXType, buffer, modFXRate, modFXDepth, unpatchedParams);
 			return;
 		}
 		if (modFXType == ModFXType::LPG || modFXType == ModFXType::SPECTRAL || modFXType == ModFXType::FREQ_SHIFT) {
@@ -1022,7 +1022,7 @@ void ModFXProcessor::processSatFuzz(std::span<StereoSample> buffer, int32_t modF
 	                                    satFuzzState, offsetNorm, depthNorm, fbkNorm, rateNorm);
 }
 
-void ModFXProcessor::processRoyksoppFX(ModFXType type, std::span<StereoSample> buffer, int32_t modFXRate,
+void ModFXProcessor::processElectronicFX(ModFXType type, std::span<StereoSample> buffer, int32_t modFXRate,
                                        int32_t modFXDepth, UnpatchedParamSet* unpatchedParams) {
 	if (buffer.empty()) {
 		return;
@@ -1035,11 +1035,11 @@ void ModFXProcessor::processRoyksoppFX(ModFXType type, std::span<StereoSample> b
 	const int32_t frames = static_cast<int32_t>(buffer.size());
 
 	if (type == ModFXType::VOCODER) {
-		deluge::dsp::royksopp::processVocoder(data, frames, vocoderState, offsetNorm, depthNorm, fbkNorm, rateNorm);
+		deluge::dsp::electronic::processVocoder(data, frames, vocoderState, offsetNorm, depthNorm, fbkNorm, rateNorm);
 		return;
 	}
 	if (type == ModFXType::GLUE_EQ) {
-		deluge::dsp::royksopp::processGlueEQ(data, frames, glueEQState, offsetNorm, depthNorm, fbkNorm, rateNorm);
+		deluge::dsp::electronic::processGlueEQ(data, frames, glueEQState, offsetNorm, depthNorm, fbkNorm, rateNorm);
 		return;
 	}
 	if (!modFXBuffer) {
@@ -1051,20 +1051,20 @@ void ModFXProcessor::processRoyksoppFX(ModFXType type, std::span<StereoSample> b
 	float* ringL = reinterpret_cast<float*>(modFXBuffer);
 	float* ringR = ringL + kModFXBufferSize;
 	if (type == ModFXType::PITCH_SHIFT) {
-		deluge::dsp::royksopp::processPitchShift(data, frames, ringL, ringR, kModFXBufferSize, pitchShiftState,
+		deluge::dsp::electronic::processPitchShift(data, frames, ringL, ringR, kModFXBufferSize, pitchShiftState,
 		                                         offsetNorm, depthNorm, fbkNorm, rateNorm);
 	}
 	else if (type == ModFXType::ENSEMBLE) {
-		deluge::dsp::royksopp::processEnsemble(data, frames, ringL, ringR, kModFXBufferSize, ensembleState,
+		deluge::dsp::electronic::processEnsemble(data, frames, ringL, ringR, kModFXBufferSize, ensembleState,
 		                                       offsetNorm, depthNorm, fbkNorm, rateNorm);
 	}
 	else {
-		deluge::dsp::royksopp::processGlitch(data, frames, ringL, ringR, kModFXBufferSize, glitchState, offsetNorm,
+		deluge::dsp::electronic::processGlitch(data, frames, ringL, ringR, kModFXBufferSize, glitchState, offsetNorm,
 		                                     depthNorm, fbkNorm, rateNorm);
 	}
 }
 
-void ModFXProcessor::processTychoFX(ModFXType type, std::span<StereoSample> buffer, int32_t modFXRate,
+void ModFXProcessor::processAmbientFX(ModFXType type, std::span<StereoSample> buffer, int32_t modFXRate,
                                     int32_t modFXDepth, UnpatchedParamSet* unpatchedParams) {
 	if (buffer.empty()) {
 		return;
@@ -1077,7 +1077,7 @@ void ModFXProcessor::processTychoFX(ModFXType type, std::span<StereoSample> buff
 	const int32_t frames = static_cast<int32_t>(buffer.size());
 
 	if (type == ModFXType::CAB_SIM) {
-		deluge::dsp::tycho::processCabSim(data, frames, cabSimState, offsetNorm, depthNorm, fbkNorm, rateNorm);
+		deluge::dsp::ambient::processCabSim(data, frames, cabSimState, offsetNorm, depthNorm, fbkNorm, rateNorm);
 		return;
 	}
 	if (!modFXBuffer) {
@@ -1089,11 +1089,11 @@ void ModFXProcessor::processTychoFX(ModFXType type, std::span<StereoSample> buff
 	float* ringL = reinterpret_cast<float*>(modFXBuffer);
 	float* ringR = ringL + kModFXBufferSize;
 	if (type == ModFXType::DRIFT) {
-		deluge::dsp::tycho::processDrift(data, frames, ringL, ringR, kModFXBufferSize, driftState, offsetNorm,
+		deluge::dsp::ambient::processDrift(data, frames, ringL, ringR, kModFXBufferSize, driftState, offsetNorm,
 		                                 depthNorm, fbkNorm, rateNorm);
 	}
 	else {
-		deluge::dsp::tycho::processBloom(data, frames, ringL, ringR, kModFXBufferSize, bloomState, offsetNorm,
+		deluge::dsp::ambient::processBloom(data, frames, ringL, ringR, kModFXBufferSize, bloomState, offsetNorm,
 		                                 depthNorm, fbkNorm, rateNorm);
 	}
 }

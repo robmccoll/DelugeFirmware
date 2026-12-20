@@ -1,5 +1,5 @@
 /*
- * Tycho-inspired ModFX suite for Deluge custom firmware:
+ * Ambient / Analog-inspired ModFX suite for Deluge custom firmware:
  *   1. DRIFT   - Organic slow random-walk pitch/filter/pan vintage analog slop
  *   2. BLOOM   - Slow-attack modulated ambient hall with transient auto-ducking
  *   3. CAB_SIM - Clean JC-120 / Fender Twin / Tweed tone stack + cab rolloff + optical comp
@@ -11,7 +11,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace deluge::dsp::tycho {
+namespace deluge::dsp::ambient {
 
 constexpr float kSR = 44100.0f;
 constexpr float kTwoPi = 6.28318530718f;
@@ -274,4 +274,4 @@ inline void processCabSim(int32_t* interleavedLR, int32_t numFrames, CabSimState
 	}
 }
 
-} // namespace deluge::dsp::tycho
+} // namespace deluge::dsp::ambient
