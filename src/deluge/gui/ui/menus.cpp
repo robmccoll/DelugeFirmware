@@ -2066,7 +2066,7 @@ PLACE_SDRAM_DATA MenuItem* paramShortcutsForSounds[][kDisplayHeight] = {
 PLACE_SDRAM_DATA MenuItem* paramShortcutsForSoundsSecondLayer[][kDisplayHeight] = {
     {nullptr,	        nullptr,	            nullptr,	        nullptr,	        nullptr,	                nullptr,	nullptr,	nullptr              },
     {nullptr,	        nullptr,	            nullptr,	        nullptr,	        nullptr,	                nullptr,	nullptr,	nullptr              },
-    {nullptr,	        nullptr,	            nullptr,	        nullptr,	        nullptr,	                nullptr,	nullptr,	nullptr              },
+    {nullptr,	        nullptr,	            nullptr,	        nullptr,	        nullptr,	                nullptr,	nullptr,	&noiseModeMenu       },
     {nullptr,	        nullptr,	            nullptr,	        nullptr,	        nullptr,	                nullptr,	nullptr,	nullptr              },
     {nullptr,	        nullptr,	            nullptr,	        nullptr,	        nullptr,	                nullptr,	nullptr,	nullptr              },
     {nullptr,	        nullptr,	            nullptr,	        nullptr,	        nullptr,	                nullptr,	nullptr,	&stutterDirectionMenu},
@@ -2074,18 +2074,18 @@ PLACE_SDRAM_DATA MenuItem* paramShortcutsForSoundsSecondLayer[][kDisplayHeight] 
     {nullptr,	        &voice::polyphonicVoiceCountMenu, nullptr,  nullptr,	        &unison::stereoSpreadMenu,  &compRatio,	nullptr,	nullptr              },
     {&env3ReleaseMenu,	&env3SustainMenu,	    &env3DecayMenu,	    &env3AttackMenu,	nullptr,	                nullptr,	nullptr,	nullptr              },
     {&env4ReleaseMenu,	&env4SustainMenu,	    &env4DecayMenu,	    &env4AttackMenu,	nullptr,	                nullptr,	nullptr,	nullptr              },
-    {nullptr,	        nullptr,	            nullptr,	        nullptr,	        nullptr,	                nullptr,	nullptr,	nullptr              },
+    {nullptr,	        nullptr,	            nullptr,	        nullptr,	        nullptr,	                &fxSendsMenu,	nullptr,	nullptr              },
     {nullptr,	        nullptr,	            nullptr,	        nullptr,	        nullptr,					nullptr,	nullptr,	nullptr              },
     {&lfo3RateMenu,	    &lfo3SyncMenu,	        &lfo3TypeMenu,	    &modFX2TypeMenu,	&modFX2OffsetMenu,	    &modFX2FeedbackMenu,	&modFX2DepthMenu,	&modFX2RateMenu      },
-    {&lfo4RateMenu,	    &lfo4SyncMenu,	        &lfo4TypeMenu,	    nullptr,	        nullptr,	                nullptr,	nullptr,	nullptr              },
-    {nullptr,	        nullptr,	            nullptr,	        nullptr,	        nullptr,                    nullptr,	nullptr,	nullptr              },
+    {&lfo4RateMenu,	    &lfo4SyncMenu,	        &lfo4TypeMenu,	    &reverbModelMenu,	nullptr,	                nullptr,	nullptr,	nullptr              },
+    {nullptr,	        nullptr,	            &delayTapeModeMenu,	nullptr,	        nullptr,	                nullptr,	nullptr,	nullptr              },
     {nullptr,	        nullptr,	            nullptr,	        nullptr,	        nullptr,                    nullptr,	nullptr,	nullptr              },
 };
 
 PLACE_SDRAM_DATA MenuItem* paramShortcutsForSoundsThirdLayer[][kDisplayHeight] = {
     {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
     {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
-    {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
+    {nullptr, nullptr, nullptr,            nullptr,         nullptr,           nullptr,             nullptr,          &noiseColorMenu },
     {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
     {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
     {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
@@ -2097,7 +2097,7 @@ PLACE_SDRAM_DATA MenuItem* paramShortcutsForSoundsThirdLayer[][kDisplayHeight] =
     {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
     {nullptr, nullptr, nullptr, &modFX3TypeMenu, &modFX3OffsetMenu, &modFX3FeedbackMenu, &modFX3DepthMenu, &modFX3RateMenu },
     {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
-    {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
+    {nullptr, nullptr, &fxOrderMenu,       nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
     {nullptr, nullptr, nullptr, nullptr,         nullptr,           nullptr,             nullptr,          nullptr         },
 };
 
