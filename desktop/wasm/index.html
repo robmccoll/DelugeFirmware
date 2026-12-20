@@ -1157,9 +1157,148 @@
         return mountHandleInWorker(handle, opts);
       }
 
+      async function isOpfsSdEmpty(sdHandle) {
+        for await (const [name] of sdHandle.entries()) {
+          if (shouldIgnoreSdName(name)) continue;
+          const upper = name.toUpperCase();
+          if (upper === "SYNTHS" || upper === "KITS") return false;
+        }
+        return true;
+      }
+
+      async function parseAndExtractZip(arrayBuf, onEntry) {
+        const view = new DataView(arrayBuf);
+        const bytes = new Uint8Array(arrayBuf);
+        const minEocd = Math.max(0, bytes.length - 65557);
+        let eocdOffset = -1;
+        for (let i = bytes.length - 22; i >= minEocd; i--) {
+          if (view.getUint32(i, true) === 0x06054b50) {
+            eocdOffset = i;
+            break;
+          }
+        }
+        if (eocdOffset < 0) throw new Error("Invalid starter ZIP (EOCD not found)");
+        const totalEntries = view.getUint16(eocdOffset + 10, true);
+        const cdOffset = view.getUint32(eocdOffset + 16, true);
+        const nameDecoder = new TextDecoder("utf-8");
+
+        const entries = [];
+        let p = cdOffset;
+        for (let i = 0; i < totalEntries; i++) {
+          if (view.getUint32(p, true) !== 0x02014b50) throw new Error("Invalid ZIP central directory");
+          const method = view.getUint16(p + 10, true);
+          const compSize = view.getUint32(p + 20, true);
+          const nameLen = view.getUint16(p + 28, true);
+          const extraLen = view.getUint16(p + 30, true);
+          const commentLen = view.getUint16(p + 32, true);
+          const localOffset = view.getUint32(p + 42, true);
+          const name = nameDecoder.decode(bytes.subarray(p + 46, p + 46 + nameLen));
+          p += 46 + nameLen + extraLen + commentLen;
+          if (!name || name.endsWith("/")) continue;
+          entries.push({ name, method, compSize, localOffset });
+        }
+
+        const hasDecomp = typeof DecompressionStream === "function";
+        for (let i = 0; i < entries.length; i++) {
+          if (cancelRequested) break;
+          const e = entries[i];
+          if (view.getUint32(e.localOffset, true) !== 0x04034b50) {
+            throw new Error(`Invalid ZIP local header for ${e.name}`);
+          }
+          const lNameLen = view.getUint16(e.localOffset + 26, true);
+          const lExtraLen = view.getUint16(e.localOffset + 28, true);
+          const dataStart = e.localOffset + 30 + lNameLen + lExtraLen;
+          const compData = bytes.subarray(dataStart, dataStart + e.compSize);
+          let fileData;
+          if (e.method === 0) {
+            fileData = compData;
+          } else if (e.method === 8) {
+            if (!hasDecomp) throw new Error("Browser lacks DecompressionStream for starter ZIP");
+            const ds = new DecompressionStream("deflate-raw");
+            const writer = ds.writable.getWriter();
+            const writePromise = writer.write(compData).then(() => writer.close());
+            const outBuf = await new Response(ds.readable).arrayBuffer();
+            await writePromise;
+            fileData = new Uint8Array(outBuf);
+          } else {
+            throw new Error(`Unsupported ZIP method ${e.method} for ${e.name}`);
+          }
+          await onEntry(e.name, fileData, i + 1, entries.length);
+        }
+      }
+
+      async function seedOpfsFromStarterZip(sdHandle) {
+        sdStatus.textContent = "SD: downloading starter pack…";
+        const resp = await fetch("./factory_starter.zip");
+        if (!resp.ok) throw new Error(`Starter pack download failed (HTTP ${resp.status})`);
+        const totalBytes = Number(resp.headers.get("content-length") || 0);
+        let zipBuf;
+        if (resp.body && resp.body.getReader) {
+          const reader = resp.body.getReader();
+          const chunks = [];
+          let received = 0;
+          while (true) {
+            if (cancelRequested) {
+              await reader.cancel();
+              throw Object.assign(new Error("Cancelled"), { name: "AbortError" });
+            }
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            received += value.byteLength;
+            const mb = (received / 1e6).toFixed(1);
+            sdStatus.textContent = totalBytes > 0
+              ? `SD: downloading starter pack ${mb} / ${(totalBytes / 1e6).toFixed(1)} MB…`
+              : `SD: downloading starter pack ${mb} MB…`;
+          }
+          const merged = new Uint8Array(received);
+          let off = 0;
+          for (const c of chunks) {
+            merged.set(c, off);
+            off += c.byteLength;
+          }
+          zipBuf = merged.buffer;
+        } else {
+          zipBuf = await resp.arrayBuffer();
+        }
+
+        const dirHandles = new Map([["", sdHandle]]);
+        async function getDir(parts) {
+          let key = "";
+          let cur = sdHandle;
+          for (const part of parts) {
+            key = key ? `${key}/${part}` : part;
+            let next = dirHandles.get(key);
+            if (!next) {
+              next = await cur.getDirectoryHandle(part, { create: true });
+              dirHandles.set(key, next);
+            }
+            cur = next;
+          }
+          return cur;
+        }
+
+        await parseAndExtractZip(zipBuf, async (entryName, data, idx, total) => {
+          const parts = entryName.replace(/\\/g, "/").split("/").filter(Boolean);
+          const fileName = parts.pop();
+          const dir = await getDir(parts);
+          const fh = await dir.getFileHandle(fileName, { create: true });
+          const w = await fh.createWritable();
+          await w.write(data);
+          await w.close();
+          if (idx === 1 || idx % 10 === 0 || idx === total) {
+            sdStatus.textContent = `SD: seeding OPFS ${idx} / ${total} files…`;
+          }
+        });
+      }
+
       async function mountOPFSWorker(opts) {
+        cancelRequested = false;
         const root = await navigator.storage.getDirectory();
         const sdHandle = await root.getDirectoryHandle("deluge_sd", { create: true });
+        if (await isOpfsSdEmpty(sdHandle)) {
+          await seedOpfsFromStarterZip(sdHandle);
+        }
         return mountHandleInWorker(sdHandle, opts);
       }
 
