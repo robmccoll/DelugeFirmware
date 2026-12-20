@@ -197,7 +197,8 @@
     /* Encoders */
     .knob-black, .knob-gold, .knob-silver {
       border-radius: 50%;
-      cursor: ns-resize;
+      cursor: grab;
+      touch-action: none;
       position: relative;
       flex-shrink: 0;
     }
@@ -1220,14 +1221,17 @@
 
       // Draggable / scrollable encoders
       function bindEncoder(el, onDelta, clickBtnId) {
-        let dragging = false, lastY = 0, moved = false;
+        let dragging = false, lastX = 0, lastY = 0, moved = false;
         el.addEventListener("wheel", (e) => {
           if (!onDelta) return;
           e.preventDefault();
-          onDelta(e.deltaY < 0 ? 1 : -1);
+          const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : -e.deltaY;
+          if (delta !== 0) onDelta(delta > 0 ? 1 : -1);
         }, { passive: false });
         el.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
           dragging = true;
+          lastX = e.clientX;
           lastY = e.clientY;
           moved = false;
           el.setPointerCapture(e.pointerId);
@@ -1242,10 +1246,14 @@
         });
         el.addEventListener("pointermove", (e) => {
           if (!dragging) return;
+          e.preventDefault();
+          const dx = e.clientX - lastX;
           const dy = lastY - e.clientY;
-          if (Math.abs(dy) >= 6) {
+          const d = Math.abs(dx) >= Math.abs(dy) ? dx : dy;
+          if (Math.abs(d) >= 6) {
             moved = true;
-            if (onDelta) onDelta(dy > 0 ? 1 : -1);
+            if (onDelta) onDelta(d > 0 ? 1 : -1);
+            lastX = e.clientX;
             lastY = e.clientY;
           }
         });
@@ -1254,6 +1262,9 @@
             btnAction(clickBtnId, 1);
             setTimeout(() => btnAction(clickBtnId, 0), 40);
           }
+          dragging = false;
+        });
+        el.addEventListener("pointercancel", () => {
           dragging = false;
         });
       }
