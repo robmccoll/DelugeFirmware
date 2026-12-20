@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Synthstrom Deluge — Desktop WASM</title>
+  <script src="coi-serviceworker.js"></script>
   <style>
     :root {
       --bg: #0f1216;
@@ -940,7 +941,7 @@
 
     (function startWorkerApp() {
       if (!window.crossOriginIsolated || typeof SharedArrayBuffer === "undefined") {
-        statusEl.textContent = "Needs COOP/COEP headers — run: python3 serve_coop_coep.py";
+        statusEl.textContent = (window.isSecureContext && "serviceWorker" in navigator) ? "Enabling cross-origin isolation (reloading once)…" : "Needs COOP/COEP headers — run: python3 serve_coop_coep.py";
         statusEl.style.color = "#ff6b6b";
         return;
       }
