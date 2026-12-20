@@ -391,10 +391,77 @@
       padding: 10px 10px 8px;
     }
     .pad-grid {
+      position: relative;
       display: grid;
       grid-template-columns: repeat(16, 1fr) 12px repeat(2, 1fr);
       grid-template-rows: repeat(8, 1fr);
-      gap: 5px;
+      column-gap: 11px;
+      row-gap: 15px;
+      padding-left: 10px;
+      padding-bottom: 14px;
+    }
+    .pad-silkscreen {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: visible;
+      z-index: 2;
+    }
+    .silk-h {
+      position: absolute;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 12px;
+      transform: translateY(-1px);
+      font-size: 6.2px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #9aa4b6;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .silk-h::before,
+    .silk-h::after {
+      content: "";
+      flex: 1 1 auto;
+      height: 4px;
+      border-bottom: 1px solid rgba(154, 164, 182, 0.42);
+    }
+    .silk-h::before {
+      border-left: 1px solid rgba(154, 164, 182, 0.42);
+      margin-right: 3px;
+    }
+    .silk-h::after {
+      border-right: 1px solid rgba(154, 164, 182, 0.42);
+      margin-left: 3px;
+    }
+    .silk-h.solo::before,
+    .silk-h.solo::after {
+      border-left: none;
+      border-right: none;
+      margin: 0 2px;
+    }
+    .silk-h .silk-txt {
+      padding: 0 1px;
+      line-height: 1;
+    }
+    .silk-v {
+      position: absolute;
+      font-size: 6.2px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: #aeb7c6;
+      text-transform: uppercase;
+      white-space: nowrap;
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+      line-height: 1;
+      text-align: left;
+    }
+    .silk-v.mid {
+      color: #8f98a8;
+      font-size: 5.8px;
     }
     .pad-gap { pointer-events: none; }
     .pad {
@@ -409,9 +476,10 @@
     .pad-labels {
       display: grid;
       grid-template-columns: repeat(16, 1fr) 12px repeat(2, 1fr);
-      gap: 5px;
-      margin-top: 6px;
-      font-size: 7px;
+      column-gap: 11px;
+      padding-left: 10px;
+      margin-top: 2px;
+      font-size: 6.5px;
       color: var(--sub);
       text-align: center;
       text-transform: uppercase;
@@ -572,12 +640,12 @@
     <div class="pad-grid-wrap">
       <div class="pad-grid" id="padGrid"></div>
       <div class="pad-labels">
-        <span>SAMPLE 1</span><span>SAMPLE 2</span><span>OSC 1</span><span>OSC 2</span>
-        <span>FM MOD 1</span><span>FM MOD 2</span><span>MASTER</span><span>VOICE</span>
-        <span>ENV 1</span><span>ENV 2</span><span>SIDECH</span><span>ARP</span>
-        <span>LFO 1</span><span>LFO 2</span><span>DELAY</span><span>MOD SRC</span>
+        <span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span>
         <span></span>
-        <span>MUTE<br>LAUNCH</span><span>AUDIT<br>SECT</span>
+        <span>MUTE<br>/ LAUNCH</span><span>AUDITION<br>/ SECTION</span>
       </div>
     </div>
   </div>
@@ -598,6 +666,122 @@
       [0x01, "M7,23 L21,23 L24,25 L20,27 L6,27 L3,25 Z"],
     ];
 
+    // Deluge faceplate silk-screen shortcut labels (from hardware faceplate reference)
+    // Horizontal entries: [row_y (7=top..0=bottom), xStart, xEnd, label]
+    const FACEPLATE_H_LABELS = [
+      // Row y=7 (top)
+      [7, 0, 1, "WAVEFORM"],
+      [7, 2, 2, "NOISE"],
+      [7, 3, 3, "OSC SYNC"],
+      [7, 6, 6, "SATURATION"],
+      [7, 8, 11, "FREQUENCY"],
+      [7, 12, 12, "RATE"],
+      [7, 13, 13, "ROOM SIZE"],
+      [7, 14, 14, "X"],
+      [7, 15, 15, "Y"],
+      // Row y=6
+      [6, 0, 1, "INTERPOLATION"],
+      [6, 2, 3, "WAVETABLE"],
+      [6, 4, 5, "DESTINATION"],
+      [6, 6, 6, "BITCRUSH"],
+      [6, 8, 9, "RESONANCE"],
+      [6, 10, 11, "ADJUST"],
+      [6, 12, 12, "DEPTH"],
+      [6, 13, 13, "DAMPENING"],
+      [6, 14, 14, "ENV 1"],
+      [6, 15, 15, "ENV 2"],
+      // Row y=5
+      [5, 0, 1, "BROWSE"],
+      [5, 2, 3, "FEEDBACK"],
+      [5, 6, 6, "DECIMATION"],
+      [5, 8, 9, "dB / OCT"],
+      [5, 10, 10, "SEND"],
+      [5, 11, 11, "NAME"],
+      [5, 12, 12, "FEEDBACK"],
+      [5, 13, 13, "WIDTH"],
+      [5, 14, 14, "LFO 1"],
+      [5, 15, 15, "LFO 2"],
+      // Row y=4
+      [4, 0, 1, "RECORD"],
+      [4, 2, 3, "RETRIG PHASE"],
+      [4, 6, 6, "SYNTH MODE"],
+      [4, 7, 7, "NUMBER"],
+      [4, 10, 10, "SHAPE"],
+      [4, 11, 11, "MODE"],
+      [4, 12, 12, "OFFSET"],
+      [4, 13, 13, "PAN"],
+      [4, 14, 14, "STEREO"],
+      [4, 15, 15, "SIDECHAIN"],
+      // Row y=3
+      [3, 0, 1, "PITCH / SPEED"],
+      [3, 2, 3, "PW"],
+      [3, 6, 6, "PAN"],
+      [3, 7, 7, "DETUNE"],
+      [3, 8, 9, "ATTACK"],
+      [3, 10, 10, "ATTACK"],
+      [3, 11, 11, "OCTAVES"],
+      [3, 12, 12, "TYPE"],
+      [3, 13, 13, "AMOUNT"],
+      [3, 14, 14, "AMOUNT"],
+      [3, 15, 15, "NOTE"],
+      // Row y=2
+      [2, 0, 1, "SPEED"],
+      [2, 2, 3, "TYPE"],
+      [2, 6, 6, "VIBRATO"],
+      [2, 7, 7, "PRIORITY"],
+      [2, 8, 9, "DECAY"],
+      [2, 10, 10, "VOL DUCK"],
+      [2, 11, 11, "GATE"],
+      [2, 12, 12, "SHAPE"],
+      [2, 14, 14, "ANALOG"],
+      [2, 15, 15, "RANDOM"],
+      // Row y=1
+      [1, 0, 1, "REVERSE"],
+      [1, 2, 3, "TRANSPOSE"],
+      [1, 7, 7, "POLYPHONY"],
+      [1, 8, 9, "SUSTAIN"],
+      [1, 10, 11, "SYNC"],
+      [1, 12, 13, "SYNC"],
+      [1, 15, 15, "VELOCITY"],
+      // Row y=0 (bottom)
+      [0, 0, 1, "MODE"],
+      [0, 2, 3, "LEVEL"],
+      [0, 7, 7, "PORTA"],
+      [0, 8, 9, "RELEASE"],
+      [0, 10, 10, "RELEASE"],
+      [0, 11, 11, "RATE"],
+      [0, 15, 15, "AFTERTOUCH"],
+    ];
+
+    // Vertical section labels running along left edge of column col: [col, yBottom, label, isMid]
+    const FACEPLATE_V_LABELS = [
+      [0, 0, "SAMPLE 1", false],
+      [1, 0, "SAMPLE 2", false],
+      [2, 0, "OSC 1", false],
+      [3, 0, "OSC 2", false],
+      [4, 0, "FM MOD 1", false],
+      [5, 0, "FM MOD 2", false],
+      [6, 0, "MASTER", false],
+      [7, 0, "VOICE", false],
+      [8, 0, "ENVELOPE 1", false],
+      [9, 0, "ENVELOPE 2", false],
+      [10, 0, "SIDECHAIN", false],
+      [11, 0, "ARP", false],
+      [12, 0, "LFO 1", false],
+      [13, 0, "LFO 2", false],
+      [14, 0, "DELAY", false],
+      [15, 0, "MOD SOURCES", false],
+      // Mid-column vertical group labels
+      [6, 5, "DISTORTION", true],
+      [7, 3, "UNISON", true],
+      [8, 5, "LPF", true],
+      [9, 5, "HPF", true],
+      [10, 6, "BASS", true],
+      [11, 6, "TREBLE", true],
+      [12, 3, "MOD FX", true],
+      [13, 3, "REVERB", true],
+    ];
+
     // Build 18x8 pad DOM
     const padEls = new Array(18 * 8);
     const padGrid = document.getElementById("padGrid");
@@ -616,6 +800,61 @@
         padEls[y * 18 + x] = el;
       }
     }
+
+    // Build and position silk-screen overlay over padGrid
+    const silkLayer = document.createElement("div");
+    silkLayer.className = "pad-silkscreen";
+    padGrid.appendChild(silkLayer);
+
+    const silkHEls = FACEPLATE_H_LABELS.map(([row, x0, x1, text]) => {
+      const el = document.createElement("div");
+      el.className = x0 === x1 ? "silk-h solo" : "silk-h";
+      const span = document.createElement("span");
+      span.className = "silk-txt";
+      span.textContent = text;
+      el.appendChild(span);
+      silkLayer.appendChild(el);
+      return { el, row, x0, x1 };
+    });
+
+    const silkVEls = FACEPLATE_V_LABELS.map(([col, yBot, text, isMid]) => {
+      const el = document.createElement("div");
+      el.className = isMid ? "silk-v mid" : "silk-v";
+      el.textContent = text;
+      silkLayer.appendChild(el);
+      return { el, col, yBot, isMid };
+    });
+
+    function layoutSilkscreen() {
+      const gr = padGrid.getBoundingClientRect();
+      if (gr.width === 0 || gr.height === 0) return;
+
+      for (const item of silkHEls) {
+        const leftPad = padEls[item.row * 18 + item.x0].getBoundingClientRect();
+        const rightPad = padEls[item.row * 18 + item.x1].getBoundingClientRect();
+        const left = leftPad.left - gr.left;
+        const width = rightPad.right - leftPad.left;
+        const top = leftPad.bottom - gr.top + 2;
+        item.el.style.left = `${left}px`;
+        item.el.style.top = `${top}px`;
+        item.el.style.width = `${width}px`;
+      }
+
+      for (const item of silkVEls) {
+        const padRect = padEls[item.yBot * 18 + item.col].getBoundingClientRect();
+        const left = padRect.left - gr.left - 8;
+        const bottom = gr.bottom - padRect.bottom + 2;
+        item.el.style.left = `${left}px`;
+        item.el.style.bottom = `${bottom}px`;
+      }
+    }
+
+    if (typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(layoutSilkscreen).observe(padGrid);
+    } else {
+      window.addEventListener("resize", layoutSilkscreen);
+    }
+    requestAnimationFrame(layoutSilkscreen);
 
     // Build 4-digit 7-seg SVG
     const segEls = [];
