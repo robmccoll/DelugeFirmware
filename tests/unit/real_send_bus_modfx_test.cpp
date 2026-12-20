@@ -9,7 +9,7 @@
 #include "dsp/pedal_fx.h"
 #include "dsp/send_bus_matrix.h"
 #include "dsp/send_bus_ui.h"
-#include "dsp/tycho_fx.h"
+#include "dsp/ambient_fx.h"
 #include "dsp/west_coast_fx.h"
 
 using namespace deluge::dsp::sends;

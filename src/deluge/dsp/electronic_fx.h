@@ -1,5 +1,5 @@
 /*
- * Royksopp-inspired ModFX suite for Deluge custom firmware:
+ * Electronic / Studio-inspired ModFX suite for Deluge custom firmware:
  *   1. VOCODER     - 12-band analysis/synthesis vocoder (L/R split, self-formant, robot carrier)
  *   2. PITCH_SHIFT - Stereo Micro-Pitch / Dual Harmonizer (Eventide-style dual-grain)
  *   3. ENSEMBLE    - 3-phase 120-deg Solina/Juno BBD string ensemble
@@ -13,7 +13,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace deluge::dsp::royksopp {
+namespace deluge::dsp::electronic {
 
 constexpr float kSR = 44100.0f;
 constexpr float kTwoPi = 6.28318530718f;
@@ -470,4 +470,4 @@ inline void processGlitch(int32_t* interleavedLR, int32_t numFrames, float* ring
 	}
 }
 
-} // namespace deluge::dsp::royksopp
+} // namespace deluge::dsp::electronic

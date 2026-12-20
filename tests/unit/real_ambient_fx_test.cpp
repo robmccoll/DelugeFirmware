@@ -6,9 +6,9 @@
 #include <limits>
 #include <vector>
 
-#include "deluge/dsp/tycho_fx.h"
+#include "deluge/dsp/ambient_fx.h"
 
-using namespace deluge::dsp::tycho;
+using namespace deluge::dsp::ambient;
 
 static double calcRms(const std::vector<int32_t>& buf, int startFrame = 0, int endFrame = -1) {
 	int totalFrames = static_cast<int>(buf.size() / 2);
@@ -223,6 +223,6 @@ int main() {
 	testBloom();
 	testCabSim();
 	testExtremeFuzz();
-	std::printf("ALL TYCHO FX TESTS PASSED\n");
+	std::printf("ALL AMBIENT FX TESTS PASSED\n");
 	return 0;
 }
