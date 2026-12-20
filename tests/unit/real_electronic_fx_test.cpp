@@ -118,11 +118,12 @@ static void testGlitch() {
 	std::vector<int32_t> silent(1024 * 2, 0);
 	processGlitch(silent.data(), 1024, rL.data(), rR.data(), kRing, st, 0.35f, 0.9f, 1.0f, 0.8f);
 	assert(st.frozen && rmsL(silent) > 0.2f);
-	// Release freeze -> silence passes through
+	// Release freeze -> de-click fade-out completes within ~176 samples, then silence passes through
 	std::vector<int32_t> rel(512 * 2, 0);
 	processGlitch(rel.data(), 512, rL.data(), rR.data(), kRing, st, 0.35f, 0.0f, 1.0f, 0.8f);
-	assert(!st.frozen && rmsL(rel) < 1e-6f);
-	std::printf("PASS GLITCH_STUT frozenRms=%.4f releasedRms=%.6f\n", rmsL(silent), rmsL(rel));
+	std::vector<int32_t> relTail(rel.begin() + 176 * 2, rel.end());
+	assert(!st.frozen && st.env == 0.0f && rmsL(relTail) < 1e-6f);
+	std::printf("PASS GLITCH_STUT frozenRms=%.4f releasedTailRms=%.6f\n", rmsL(silent), rmsL(relTail));
 }
 
 static void testExtremeFuzz() {
