@@ -1,6 +1,6 @@
-// Host unit + fuzz test for all 5 Royksopp-inspired ModFX engines.
-// Includes the exact unmodified production header: src/deluge/dsp/royksopp_fx.h
-#include "deluge/dsp/royksopp_fx.h"
+// Host unit + fuzz test for all 5 Electronic / Studio-inspired ModFX engines.
+// Includes the exact unmodified production header: src/deluge/dsp/electronic_fx.h
+#include "deluge/dsp/electronic_fx.h"
 
 #include <cassert>
 #include <cmath>
@@ -10,7 +10,7 @@
 #include <random>
 #include <vector>
 
-using namespace deluge::dsp::royksopp;
+using namespace deluge::dsp::electronic;
 
 static std::vector<int32_t> makeSineStereo(int frames, float freqHz, float amp) {
 	std::vector<int32_t> b(frames * 2);
@@ -159,6 +159,6 @@ int main() {
 	testGlueEQ();
 	testGlitch();
 	testExtremeFuzz();
-	std::printf("ALL ROYKSOPP FX TESTS PASSED\n");
+	std::printf("ALL ELECTRONIC FX TESTS PASSED\n");
 	return 0;
 }

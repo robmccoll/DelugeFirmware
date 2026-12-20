@@ -17,7 +17,7 @@
 #include "dsp/dubstep_fx.h"
 #include "dsp/pedal_fx.h"
 #include "dsp/send_bus_matrix.h"
-#include "dsp/tycho_fx.h"
+#include "dsp/ambient_fx.h"
 #include "dsp/west_coast_fx.h"
 
 namespace deluge::dsp::sends {
@@ -71,8 +71,8 @@ struct BusFXSlot {
 	BusFXParams params{};
 	float ringL[kRingSize]{};
 	float ringR[kRingSize]{};
-	deluge::dsp::tycho::BloomState bloom{};
-	deluge::dsp::tycho::DriftState drift{};
+	deluge::dsp::ambient::BloomState bloom{};
+	deluge::dsp::ambient::DriftState drift{};
 	deluge::dsp::pedal::TremoloState tremolo{};
 	deluge::dsp::pedal::WhammyState whammy{};
 	deluge::dsp::dubstep::OttState ott{};
@@ -98,10 +98,10 @@ struct BusFXSlot {
 
 		switch (params.kind) {
 		case BusFXKind::BLOOM:
-			deluge::dsp::tycho::processBloom(interleavedLR, numFrames, ringL, ringR, kRingSize, bloom, o, d, f, r);
+			deluge::dsp::ambient::processBloom(interleavedLR, numFrames, ringL, ringR, kRingSize, bloom, o, d, f, r);
 			break;
 		case BusFXKind::DRIFT:
-			deluge::dsp::tycho::processDrift(interleavedLR, numFrames, ringL, ringR, kRingSize, drift, o, d, f, r);
+			deluge::dsp::ambient::processDrift(interleavedLR, numFrames, ringL, ringR, kRingSize, drift, o, d, f, r);
 			break;
 		case BusFXKind::TREMOLO:
 			deluge::dsp::pedal::processTremolo(interleavedLR, numFrames, tremolo, o, d, f, r);

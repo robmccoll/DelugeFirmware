@@ -1,5 +1,5 @@
 /*
- * West Coast / Buchla / Alessandro Cortini-inspired ModFX suite:
+ * West Coast / Buchla-inspired ModFX suite:
  *   1. LPG        - Vactrol Low-Pass Gate (asymmetric photoresistor envelope, LP/Combo/VCA morph)
  *   2. SPECTRAL   - Buchla 296e-style 8-band resonant spectral filter bank w/ odd/even tilt & rotation
  *   3. FREQ_SHIFT - Bode-style inharmonic frequency shifter (Hilbert allpass network + feedback)

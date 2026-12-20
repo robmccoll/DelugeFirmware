@@ -18,8 +18,8 @@
 
 #include "definitions_cxx.hpp"
 #include "dsp/saturation_fuzz.h"
-#include "dsp/royksopp_fx.h"
-#include "dsp/tycho_fx.h"
+#include "dsp/electronic_fx.h"
+#include "dsp/ambient_fx.h"
 #include "dsp/west_coast_fx.h"
 #include "dsp/dubstep_fx.h"
 #include "dsp/tape_stop_fx.h"
@@ -70,9 +70,9 @@ class ModFXProcessor {
 	                   UnpatchedParamSet* unpatchedParams);
 	void processSatFuzz(std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
 	                    UnpatchedParamSet* unpatchedParams);
-	void processRoyksoppFX(ModFXType type, std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
+	void processElectronicFX(ModFXType type, std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
 	                       UnpatchedParamSet* unpatchedParams);
-	void processTychoFX(ModFXType type, std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
+	void processAmbientFX(ModFXType type, std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
 	                    UnpatchedParamSet* unpatchedParams);
 	void processWestCoastFX(ModFXType type, std::span<StereoSample> buffer, int32_t modFXRate, int32_t modFXDepth,
 	                        UnpatchedParamSet* unpatchedParams);
@@ -161,14 +161,14 @@ public:
 	float rotaryHornRearLpL{0.0f};
 	float rotaryHornRearLpR{0.0f};
 	deluge::dsp::satfuzz::SatFuzzState satFuzzState{};
-	deluge::dsp::royksopp::VocoderState vocoderState{};
-	deluge::dsp::royksopp::PitchShiftState pitchShiftState{};
-	deluge::dsp::royksopp::EnsembleState ensembleState{};
-	deluge::dsp::royksopp::GlueEQState glueEQState{};
-	deluge::dsp::royksopp::GlitchState glitchState{};
-	deluge::dsp::tycho::DriftState driftState{};
-	deluge::dsp::tycho::BloomState bloomState{};
-	deluge::dsp::tycho::CabSimState cabSimState{};
+	deluge::dsp::electronic::VocoderState vocoderState{};
+	deluge::dsp::electronic::PitchShiftState pitchShiftState{};
+	deluge::dsp::electronic::EnsembleState ensembleState{};
+	deluge::dsp::electronic::GlueEQState glueEQState{};
+	deluge::dsp::electronic::GlitchState glitchState{};
+	deluge::dsp::ambient::DriftState driftState{};
+	deluge::dsp::ambient::BloomState bloomState{};
+	deluge::dsp::ambient::CabSimState cabSimState{};
 	deluge::dsp::westcoast::LpgState lpgState{};
 	deluge::dsp::westcoast::SpectralState spectralState{};
 	deluge::dsp::westcoast::FreqShiftState freqShiftState{};
