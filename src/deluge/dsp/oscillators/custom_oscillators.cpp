@@ -462,7 +462,7 @@ void renderPhaseDistortion(uint32_t* startPhase, int32_t amplitude, int32_t* buf
 			// Analytic DC compensation for narrow pulse resting at -cos(2*pi) = -1 over (1 - knee)
 			float pulseDC = (1.0f - knee) * 0.5f * b;
 			int32_t dcCorr = static_cast<int32_t>(pulseDC * static_cast<float>(0x3FFFFFFF));
-			out = raw - dcCorr;
+			out = raw + dcCorr;
 		}
 		else {
 			// Narrow Pulse <-> CZ Resonant Synced Windowed Carrier
