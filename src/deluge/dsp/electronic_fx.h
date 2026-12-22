@@ -50,7 +50,11 @@ inline void processVocoder(int32_t* interleavedLR, int32_t numFrames, VocoderSta
 
 	// Mode: 0 = L/R Split (L=mod, R=car), 1 = Self-Formant, 2 = Internal Robot Carrier
 	const int mode = (off < 0.35f) ? 0 : ((off < 0.70f) ? 1 : 2);
-	const float q = std::clamp(0.45f - 0.34f * resNorm, 0.09f, 0.50f);
+	const float q = std::clamp(0.45f - 0.31f * resNorm, 0.14f, 0.50f);
+	// Compensate SVF bandpass peak (~1/q) on both modulator envelope and carrier band.
+	const float qRatio = q / 0.45f;
+	const float modGain = qRatio;
+	const float carGain = std::sqrt(qRatio);
 	const float formantShift = std::exp2((rate - 0.5f) * 2.0f); // 0.5x .. 2.0x
 	const float robotHz = 65.0f * std::exp2(rate * 2.5f);       // ~65 Hz .. ~367 Hz
 
@@ -95,7 +99,7 @@ inline void processVocoder(int32_t* interleavedLR, int32_t numFrames, VocoderSta
 			st.modBp[b] = clampF(st.modBp[b] + fMod[b] * hpM, -4.0f, 4.0f);
 			st.modLp[b] = clampF(st.modLp[b] + fMod[b] * st.modBp[b], -4.0f, 4.0f);
 
-			const float absM = std::abs(st.modBp[b]);
+			const float absM = std::abs(st.modBp[b]) * modGain;
 			const float envCoeff = (absM > st.env[b]) ? 0.045f : 0.0025f;
 			st.env[b] += envCoeff * (absM - st.env[b]);
 
@@ -104,7 +108,7 @@ inline void processVocoder(int32_t* interleavedLR, int32_t numFrames, VocoderSta
 			st.carBp[b] = clampF(st.carBp[b] + fCar[b] * hpC, -4.0f, 4.0f);
 			st.carLp[b] = clampF(st.carLp[b] + fCar[b] * st.carBp[b], -4.0f, 4.0f);
 
-			const float bandOut = st.carBp[b] * st.env[b] * 2.6f;
+			const float bandOut = st.carBp[b] * carGain * st.env[b] * 2.6f;
 			// Slight alternating stereo spread across bands
 			const float panR = (b & 1) ? 0.72f : 0.28f;
 			sumL += bandOut * (1.0f - panR);
@@ -370,6 +374,7 @@ struct GlitchState {
 	float playPos{0.0f};
 	float dropSpeed{1.0f};
 	float env{0.0f};
+	int32_t filledFrames{0};
 	bool frozen{false};
 };
 
@@ -389,7 +394,7 @@ inline void processGlitch(int32_t* interleavedLR, int32_t numFrames, float* ring
 	const int32_t sliceLen =
 	    std::clamp<int32_t>(static_cast<int32_t>(minSlice + (1.0f - rate) * (maxSlice - minSlice)), minSlice, maxSlice);
 
-	if (active && !st.frozen) {
+	if (active && !st.frozen && st.filledFrames >= sliceLen) {
 		st.frozen = true;
 		st.freezeStart = (st.writePos - sliceLen + ringSize) % ringSize;
 		st.playPos = (mode == 1) ? static_cast<float>(sliceLen - 1) : 0.0f;
@@ -426,6 +431,15 @@ inline void processGlitch(int32_t* interleavedLR, int32_t numFrames, float* ring
 			ringL[st.writePos] = dryL;
 			ringR[st.writePos] = dryR;
 			st.writePos = (st.writePos + 1) % ringSize;
+			if (st.filledFrames < ringSize) {
+				st.filledFrames++;
+			}
+			if (active && st.filledFrames >= sliceLen) {
+				st.frozen = true;
+				st.freezeStart = (st.writePos - sliceLen + ringSize) % ringSize;
+				st.playPos = (mode == 1) ? static_cast<float>(sliceLen - 1) : 0.0f;
+				st.dropSpeed = 1.0f;
+			}
 		}
 		if (st.env > 0.0001f) {
 			const float fLen = static_cast<float>(sliceLen);
