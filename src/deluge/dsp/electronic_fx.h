@@ -423,7 +423,7 @@ inline void processGlitch(int32_t* interleavedLR, int32_t numFrames, float* ring
 	const int32_t sliceLen =
 	    std::clamp<int32_t>(static_cast<int32_t>(minSlice + (1.0f - rate) * (maxSlice - minSlice)), minSlice, maxSlice);
 
-	if (active && !st.frozen && st.filledFrames >= sliceLen) {
+	if (active && !st.frozen && st.env <= 0.001f && st.filledFrames >= sliceLen) {
 		st.frozen = true;
 		st.freezeStart = (st.writePos - sliceLen + ringSize) % ringSize;
 		st.playPos = (mode == 1) ? static_cast<float>(sliceLen - 1) : 0.0f;
@@ -463,7 +463,7 @@ inline void processGlitch(int32_t* interleavedLR, int32_t numFrames, float* ring
 			if (st.filledFrames < ringSize) {
 				st.filledFrames++;
 			}
-			if (active && st.filledFrames >= sliceLen) {
+			if (active && st.env <= 0.001f && st.filledFrames >= sliceLen) {
 				st.frozen = true;
 				st.freezeStart = (st.writePos - sliceLen + ringSize) % ringSize;
 				st.playPos = (mode == 1) ? static_cast<float>(sliceLen - 1) : 0.0f;
