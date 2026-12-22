@@ -25,6 +25,16 @@ inline float clampF(float x, float lo = -0.999f, float hi = 0.999f) {
 	return std::clamp(x, lo, hi);
 }
 
+inline float softLimit(float x) {
+	if (!std::isfinite(x)) return 0.0f;
+	constexpr float kKnee = 0.75f;
+	constexpr float kHead = 0.23f;
+	const float a = std::abs(x);
+	if (a <= kKnee) return x;
+	const float y = kKnee + kHead * std::tanh((a - kKnee) / kHead);
+	return (x >= 0.0f) ? y : -y;
+}
+
 // =====================================================================
 // 1. 12-Band Analysis/Synthesis Vocoder
 // =====================================================================
@@ -108,7 +118,9 @@ inline void processVocoder(int32_t* interleavedLR, int32_t numFrames, VocoderSta
 			st.carBp[b] = clampF(st.carBp[b] + fCar[b] * hpC, -4.0f, 4.0f);
 			st.carLp[b] = clampF(st.carLp[b] + fCar[b] * st.carBp[b], -4.0f, 4.0f);
 
-			const float bandOut = st.carBp[b] * carGain * st.env[b] * 2.6f;
+			// Compress modulator envelope to avoid input^2 loudness swings on quiet/hot signals
+			const float envComp = st.env[b] / (0.14f + st.env[b] * 1.6f);
+			const float bandOut = st.carBp[b] * carGain * envComp * 1.15f;
 			// Slight alternating stereo spread across bands
 			const float panR = (b & 1) ? 0.72f : 0.28f;
 			sumL += bandOut * (1.0f - panR);
@@ -220,8 +232,8 @@ inline void processPitchShift(int32_t* interleavedLR, int32_t numFrames, float* 
 
 		st.writePos = (st.writePos + 1) % ringSize;
 
-		interleavedLR[i * 2] = static_cast<int32_t>(clampF(dryL * (1.0f - wet) + pL * wet) * kQ31Scale);
-		interleavedLR[i * 2 + 1] = static_cast<int32_t>(clampF(dryR * (1.0f - wet) + pR * wet) * kQ31Scale);
+		interleavedLR[i * 2] = static_cast<int32_t>(softLimit(dryL * (1.0f - wet) + pL * wet) * kQ31Scale);
+		interleavedLR[i * 2 + 1] = static_cast<int32_t>(softLimit(dryR * (1.0f - wet) + pR * wet) * kQ31Scale);
 	}
 }
 
@@ -316,6 +328,10 @@ struct GlueEQState {
 	float airLpL{0.0f};
 	float airLpR{0.0f};
 	float pumpPhase{0.0f};
+	float curLowGain{1.0f};
+	float curAirGain{1.0f};
+	float curDrive{1.0f};
+	bool init{false};
 };
 
 inline void processGlueEQ(int32_t* interleavedLR, int32_t numFrames, GlueEQState& st, float offsetNorm,
@@ -333,10 +349,21 @@ inline void processGlueEQ(int32_t* interleavedLR, int32_t numFrames, GlueEQState
 
 	constexpr float kLowAlpha = 0.015f; // ~105 Hz low shelf split
 	constexpr float kAirAlpha = 0.65f;  // ~7.5 kHz air split
+	constexpr float kSmooth = 0.004f;   // ~5.6 ms de-click smoothing
+	if (!st.init) {
+		st.curLowGain = lowGain;
+		st.curAirGain = airGain;
+		st.curDrive = drive;
+		st.init = true;
+	}
 
 	for (int32_t i = 0; i < numFrames; i++) {
 		const float inL = static_cast<float>(interleavedLR[i * 2]) * kInvQ31;
 		const float inR = static_cast<float>(interleavedLR[i * 2 + 1]) * kInvQ31;
+
+		st.curLowGain += kSmooth * (lowGain - st.curLowGain);
+		st.curAirGain += kSmooth * (airGain - st.curAirGain);
+		st.curDrive += kSmooth * (drive - st.curDrive);
 
 		st.lowLpL += kLowAlpha * (inL - st.lowLpL);
 		st.lowLpR += kLowAlpha * (inR - st.lowLpR);
@@ -350,12 +377,13 @@ inline void processGlueEQ(int32_t* interleavedLR, int32_t numFrames, GlueEQState
 		const float midL = inL - lowL - highL;
 		const float midR = inR - lowR - highR;
 
-		const float eqL = std::tanh((lowL * lowGain + midL + highL * airGain) * drive);
-		const float eqR = std::tanh((lowR * lowGain + midR + highR * airGain) * drive);
+		const float eqL = std::tanh((lowL * st.curLowGain + midL + highL * st.curAirGain) * st.curDrive);
+		const float eqR = std::tanh((lowR * st.curLowGain + midR + highR * st.curAirGain) * st.curDrive);
 
-		// Exponential sidechain-style pump curve: 0 at beat start -> 1 smoothly
+		// Exponential sidechain-style pump curve with smooth 2% beat-wrap attack (no click)
 		const float p = st.pumpPhase;
-		const float duck = 1.0f - pumpDepth * 0.88f * std::exp(-p * 5.0f);
+		const float atk = (p < 0.02f) ? (p * 50.0f) : 1.0f;
+		const float duck = 1.0f - pumpDepth * 0.88f * atk * std::exp(-p * 5.0f);
 
 		st.pumpPhase += pumpHz / kSR;
 		if (st.pumpPhase >= 1.0f) st.pumpPhase -= 1.0f;

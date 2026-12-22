@@ -79,8 +79,9 @@ public:
 			}
 		}
 		else {
-			int64_t norm = (static_cast<int64_t>(raw) + 2147483648LL) * 50LL;
-			this->setValue(static_cast<int32_t>(norm >> 32));
+			const int64_t norm = static_cast<int64_t>(raw) + 2147483648LL;
+			int32_t v = static_cast<int32_t>(std::lround((static_cast<double>(norm) / 4294967295.0) * 50.0));
+			this->setValue(std::clamp<int32_t>(v, 0, 50));
 		}
 	}
 
