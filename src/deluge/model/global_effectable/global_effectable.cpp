@@ -238,14 +238,33 @@ bool GlobalEffectable::modEncoderButtonAction(uint8_t whichModEncoder, bool on,
 	// Mod FX section
 	else if (modKnobMode == 5) {
 		if (whichModEncoder == 1) {
+			static bool modFxMomentaryActive = false;
 			if (on) {
+				bool modBtnHeld = Buttons::isButtonPressed(
+				    deluge::hid::button::fromXY(modButtonX[modKnobMode], modButtonY[modKnobMode]));
+				if (modBtnHeld
+				    && (modFXType_ == ModFXType::TAPE_STOP || modFXType_ == ModFXType::GLITCH_STUT)) {
+					UnpatchedParamSet* unpatchedParams = modelStack->paramManager->getUnpatchedParamSet();
+					unpatchedParams->params[params::UNPATCHED_MOD_FX_DEPTH].setCurrentValueBasicForSetup(ONE_Q31);
+					modFxMomentaryActive = true;
+					display->displayPopup(modFXType_ == ModFXType::TAPE_STOP ? "STOP" : "GLCH");
+					return false;
+				}
+				if (modBtnHeld && modFXType_ == ModFXType::FREEZE) {
+					UnpatchedParamSet* unpatchedParams = modelStack->paramManager->getUnpatchedParamSet();
+					bool freezeNow = unpatchedParams->getValue(params::UNPATCHED_MOD_FX_OFFSET) < 0;
+					unpatchedParams->params[params::UNPATCHED_MOD_FX_OFFSET].setCurrentValueBasicForSetup(
+					    freezeNow ? ONE_Q31 : NEGATIVE_ONE_Q31);
+					display->displayPopup(freezeNow ? "FRZE" : "UNFR");
+					return false;
+				}
+
 				auto modTypeCount = kNumModFXTypes;
 				setModFXType(static_cast<ModFXType>((util::to_underlying(modFXType_) + 1) % modTypeCount));
 				ensureModFXParamIsValid();
 
 				// if mod button is pressed, update mod button pop up
-				if (Buttons::isButtonPressed(
-				        deluge::hid::button::fromXY(modButtonX[modKnobMode], modButtonY[modKnobMode]))) {
+				if (modBtnHeld) {
 					displayModFXSettings(on);
 				}
 				else {
@@ -254,6 +273,12 @@ bool GlobalEffectable::modEncoderButtonAction(uint8_t whichModEncoder, bool on,
 				return true;
 			}
 			else {
+				if (modFxMomentaryActive) {
+					UnpatchedParamSet* unpatchedParams = modelStack->paramManager->getUnpatchedParamSet();
+					unpatchedParams->params[params::UNPATCHED_MOD_FX_DEPTH].setCurrentValueBasicForSetup(
+					    NEGATIVE_ONE_Q31);
+					modFxMomentaryActive = false;
+				}
 				return false;
 			}
 		}
