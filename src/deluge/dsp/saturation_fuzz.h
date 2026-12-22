@@ -66,7 +66,7 @@ inline float processSample(float x, Mode mode, float drive, float param, float& 
 	}
 	case Mode::SLEW_DRIVE: {
 		// Op-amp slew-rate limiter (exponential dx/dt curve so full knob is active on bass/mids) + soft saturation
-		const float maxStep = 0.50f * std::pow(0.015f, param);
+		const float maxStep = 0.50f * std::pow(0.008f, param);
 		const float driven = std::tanh(x * drive);
 		const float delta = driven - st;
 		st += std::clamp(delta, -maxStep, maxStep);

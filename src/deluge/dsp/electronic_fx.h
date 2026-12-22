@@ -377,8 +377,9 @@ inline void processGlueEQ(int32_t* interleavedLR, int32_t numFrames, GlueEQState
 		const float midL = inL - lowL - highL;
 		const float midR = inR - lowR - highR;
 
-		const float eqL = std::tanh((lowL * st.curLowGain + midL + highL * st.curAirGain) * st.curDrive);
-		const float eqR = std::tanh((lowR * st.curLowGain + midR + highR * st.curAirGain) * st.curDrive);
+		const float driveComp = 1.0f / (1.0f + (st.curDrive - 1.0f) * 0.72f);
+		const float eqL = std::tanh((lowL * st.curLowGain + midL + highL * st.curAirGain) * st.curDrive) * driveComp;
+		const float eqR = std::tanh((lowR * st.curLowGain + midR + highR * st.curAirGain) * st.curDrive) * driveComp;
 
 		// Exponential sidechain-style pump curve with smooth 2% beat-wrap attack (no click)
 		const float p = st.pumpPhase;
