@@ -141,12 +141,18 @@ inline void processBloom(int32_t* interleavedLR, int32_t numFrames, float* ringL
 	const float decay = 0.25f + clampF(fbkNorm, 0.0f, 1.0f) * 0.715f; // strictly < 0.965
 	const float modHz = 0.15f + clampF(rateNorm, 0.0f, 1.0f) * 1.15f;
 
-	// Golden ambient prime-ratio tap offsets scaled cleanly inside ringSize
-	const float scale = static_cast<float>(ringSize - 128);
-	const float t1 = scale * 0.23f;
-	const float t2 = scale * 0.37f;
-	const float t3 = scale * 0.59f;
-	const float t4 = scale * 0.83f;
+	// Golden ambient prime-ratio tap offsets with asymmetric L/R diffusion for wide stereo bloom
+	const float scale = static_cast<float>(ringSize - 256);
+	const float t0L = scale * 0.045f;
+	const float t0R = scale * 0.068f;
+	const float t1L = scale * 0.17f;
+	const float t1R = scale * 0.21f;
+	const float t2L = scale * 0.33f;
+	const float t2R = scale * 0.29f;
+	const float t3L = scale * 0.53f;
+	const float t3R = scale * 0.61f;
+	const float t4L = scale * 0.79f;
+	const float t4R = scale * 0.85f;
 
 	auto readTap = [&](const float* buf, float delaySamp) -> float {
 		float idx = static_cast<float>(st.writePos) - delaySamp;
@@ -168,30 +174,32 @@ inline void processBloom(int32_t* interleavedLR, int32_t numFrames, float* ringL
 		st.env += envCoeff * (peak - st.env);
 		const float duck = std::clamp(1.0f - duckAmt * std::min(st.env * 2.2f, 0.82f), 0.18f, 1.0f);
 
-		const float mod = std::sin(st.modPhase * kTwoPi) * 26.0f;
-		const float modQ = std::cos(st.modPhase * kTwoPi) * 26.0f;
+		const float mod = std::sin(st.modPhase * kTwoPi) * 68.0f;
+		const float modQ = std::cos(st.modPhase * kTwoPi) * 68.0f;
 
-		// Read diffused tank taps (subtle stereo cross-feed)
-		const float lA = readTap(ringL, t1 + mod);
-		const float lB = readTap(ringL, t2 - modQ * 0.7f);
-		const float lC = readTap(ringR, t3 + modQ);
-		const float lD = readTap(ringL, t4 - mod * 0.5f);
+		// Read diffused asymmetric tank taps (early bloom + lush stereo cross-feed)
+		const float l0 = readTap(ringL, t0L + mod * 0.35f);
+		const float lA = readTap(ringL, t1L + mod);
+		const float lB = readTap(ringR, t2L - modQ * 0.8f);
+		const float lC = readTap(ringL, t3L + modQ);
+		const float lD = readTap(ringR, t4L - mod * 0.6f);
 
-		const float rA = readTap(ringR, t1 - modQ);
-		const float rB = readTap(ringR, t2 + mod * 0.7f);
-		const float rC = readTap(ringL, t3 - mod);
-		const float rD = readTap(ringR, t4 + modQ * 0.5f);
+		const float r0 = readTap(ringR, t0R - modQ * 0.35f);
+		const float rA = readTap(ringR, t1R - modQ);
+		const float rB = readTap(ringL, t2R + mod * 0.8f);
+		const float rC = readTap(ringR, t3R - mod);
+		const float rD = readTap(ringL, t4R + modQ * 0.6f);
 
-		const float tankL = (lA * 0.22f + lB * 0.30f + lC * 0.26f + lD * 0.22f);
-		const float tankR = (rA * 0.22f + rB * 0.30f + rC * 0.26f + rD * 0.22f);
+		const float tankL = (l0 * 0.24f + lA * 0.22f + lB * 0.20f + lC * 0.18f + lD * 0.16f);
+		const float tankR = (r0 * 0.24f + rA * 0.22f + rB * 0.20f + rC * 0.18f + rD * 0.16f);
 
 		// Silky VintageVerb-style HF damping inside tank
-		st.lpL += 0.42f * (tankL - st.lpL);
-		st.lpR += 0.42f * (tankR - st.lpR);
+		st.lpL += 0.38f * (tankL - st.lpL);
+		st.lpR += 0.38f * (tankR - st.lpR);
 
 		// Feed dry input + damped cross-fed tank back in
-		ringL[st.writePos] = clampF(dryL * 0.65f + st.lpR * decay, -1.5f, 1.5f);
-		ringR[st.writePos] = clampF(dryR * 0.65f + st.lpL * decay, -1.5f, 1.5f);
+		ringL[st.writePos] = clampF(dryL * 0.85f + st.lpR * decay, -1.5f, 1.5f);
+		ringR[st.writePos] = clampF(dryR * 0.85f + st.lpL * decay, -1.5f, 1.5f);
 
 		st.modPhase += modHz / kSR;
 		if (st.modPhase >= 1.0f) st.modPhase -= 1.0f;
@@ -206,8 +214,8 @@ inline void processBloom(int32_t* interleavedLR, int32_t numFrames, float* ringL
 			const float y = 0.75f + 0.23f * std::tanh((a - 0.75f) / 0.23f);
 			return (x >= 0.0f) ? y : -y;
 		};
-		interleavedLR[i * 2] = static_cast<int32_t>(sLim(dryL + wetL * wet * 1.15f) * kQ31Scale);
-		interleavedLR[i * 2 + 1] = static_cast<int32_t>(sLim(dryR + wetR * wet * 1.15f) * kQ31Scale);
+		interleavedLR[i * 2] = static_cast<int32_t>(sLim(dryL + wetL * wet * 1.55f) * kQ31Scale);
+		interleavedLR[i * 2 + 1] = static_cast<int32_t>(sLim(dryR + wetR * wet * 1.55f) * kQ31Scale);
 	}
 }
 
