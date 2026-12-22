@@ -238,7 +238,7 @@ bool GlobalEffectable::modEncoderButtonAction(uint8_t whichModEncoder, bool on,
 	// Mod FX section
 	else if (modKnobMode == 5) {
 		if (whichModEncoder == 1) {
-			static bool modFxMomentaryActive = false;
+			static UnpatchedParamSet* modFxMomentaryParams = nullptr;
 			if (on) {
 				bool modBtnHeld = Buttons::isButtonPressed(
 				    deluge::hid::button::fromXY(modButtonX[modKnobMode], modButtonY[modKnobMode]));
@@ -246,7 +246,7 @@ bool GlobalEffectable::modEncoderButtonAction(uint8_t whichModEncoder, bool on,
 				    && (modFXType_ == ModFXType::TAPE_STOP || modFXType_ == ModFXType::GLITCH_STUT)) {
 					UnpatchedParamSet* unpatchedParams = modelStack->paramManager->getUnpatchedParamSet();
 					unpatchedParams->params[params::UNPATCHED_MOD_FX_DEPTH].setCurrentValueBasicForSetup(ONE_Q31);
-					modFxMomentaryActive = true;
+					modFxMomentaryParams = unpatchedParams;
 					display->displayPopup(modFXType_ == ModFXType::TAPE_STOP ? "STOP" : "GLCH");
 					return false;
 				}
@@ -273,11 +273,10 @@ bool GlobalEffectable::modEncoderButtonAction(uint8_t whichModEncoder, bool on,
 				return true;
 			}
 			else {
-				if (modFxMomentaryActive) {
-					UnpatchedParamSet* unpatchedParams = modelStack->paramManager->getUnpatchedParamSet();
-					unpatchedParams->params[params::UNPATCHED_MOD_FX_DEPTH].setCurrentValueBasicForSetup(
+				if (modFxMomentaryParams != nullptr) {
+					modFxMomentaryParams->params[params::UNPATCHED_MOD_FX_DEPTH].setCurrentValueBasicForSetup(
 					    NEGATIVE_ONE_Q31);
-					modFxMomentaryActive = false;
+					modFxMomentaryParams = nullptr;
 				}
 				return false;
 			}
