@@ -458,7 +458,11 @@ void renderPhaseDistortion(uint32_t* startPhase, int32_t amplitude, int32_t* buf
 			float pPulse = (phase < kneeU32) ? (pNorm / knee) : 1.0f;
 			float pWarp = std::clamp(pSq * (1.0f - b) + pPulse * b, 0.0f, 1.0f);
 			uint32_t warped = static_cast<uint32_t>(pWarp * 4294967040.0f);
-			out = -lookupSineQ31(warped + 0x40000000u) >> 1;
+			int32_t raw = -lookupSineQ31(warped + 0x40000000u) >> 1;
+			// Analytic DC compensation for narrow pulse resting at -cos(2*pi) = -1 over (1 - knee)
+			float pulseDC = (1.0f - knee) * 0.5f * b;
+			int32_t dcCorr = static_cast<int32_t>(pulseDC * static_cast<float>(0x3FFFFFFF));
+			out = raw - dcCorr;
 		}
 		else {
 			// Narrow Pulse <-> CZ Resonant Synced Windowed Carrier
