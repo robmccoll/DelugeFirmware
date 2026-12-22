@@ -127,6 +127,9 @@ struct DisperserState {
 	static constexpr int kStages = 20;
 	float zL[kStages]{};
 	float zR[kStages]{};
+	float curAL{0.52f};
+	float curAR{0.52f};
+	bool init{false};
 };
 
 // offsetNorm: Allpass center frequency (low-end liquid laser -> high crisp chirp)
@@ -147,19 +150,31 @@ inline void processDisperser(int32_t* interleavedLR, int32_t numFrames, Disperse
 	const float aL = std::clamp(0.88f - freqNorm * 0.72f, 0.08f, 0.92f);
 	const float aR = std::clamp(aL + spread * ((freqNorm > 0.5f) ? -1.0f : 1.0f), 0.08f, 0.92f);
 
+	constexpr float kSmooth = 0.004f; // ~5.6 ms de-click smoothing
+	if (!st.init) {
+		st.curAL = aL;
+		st.curAR = aR;
+		st.init = true;
+	}
+
 	for (int32_t i = 0; i < numFrames; i++) {
 		const float dryL = static_cast<float>(interleavedLR[i * 2]) * kInvQ31;
 		const float dryR = static_cast<float>(interleavedLR[i * 2 + 1]) * kInvQ31;
 
+		st.curAL += kSmooth * (aL - st.curAL);
+		st.curAR += kSmooth * (aR - st.curAR);
+		const float cL = st.curAL;
+		const float cR = st.curAR;
+
 		float xL = dryL;
 		float xR = dryR;
 		for (int32_t s = 0; s < stages; s++) {
-			const float yL = aL * xL + st.zL[s];
-			st.zL[s] = xL - aL * yL;
+			const float yL = cL * xL + st.zL[s];
+			st.zL[s] = xL - cL * yL;
 			xL = yL;
 
-			const float yR = aR * xR + st.zR[s];
-			st.zR[s] = xR - aR * yR;
+			const float yR = cR * xR + st.zR[s];
+			st.zR[s] = xR - cR * yR;
 			xR = yR;
 		}
 

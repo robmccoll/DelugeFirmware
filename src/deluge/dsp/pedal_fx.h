@@ -410,8 +410,15 @@ inline void processWhammy(int32_t* interleavedLR, int32_t numFrames, float* ring
 			outR = inR * (1.0f - mix) + wetR * mix;
 		}
 
-		interleavedLR[i * 2] = clampQ31(outL);
-		interleavedLR[i * 2 + 1] = clampQ31(outR);
+		auto sLim = [](float x) -> float {
+			if (!std::isfinite(x)) return 0.0f;
+			const float a = std::abs(x);
+			if (a <= 0.75f) return x;
+			const float y = 0.75f + 0.23f * std::tanh((a - 0.75f) / 0.23f);
+			return (x >= 0.0f) ? y : -y;
+		};
+		interleavedLR[i * 2] = clampQ31(sLim(outL));
+		interleavedLR[i * 2 + 1] = clampQ31(sLim(outR));
 
 		st.writePos++;
 		if (st.writePos >= ringSize) {
