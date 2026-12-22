@@ -343,12 +343,12 @@ inline void processGlueEQ(int32_t* interleavedLR, int32_t numFrames, GlueEQState
 	const float glue = clampF(fbkNorm, 0.0f, 1.0f);
 	const float pumpHz = 0.5f + clampF(rateNorm, 0.0f, 1.0f) * 5.5f;
 
-	const float lowGain = std::clamp(1.0f - tilt * 0.55f + glue * 0.35f, 0.4f, 2.0f);
-	const float airGain = std::clamp(1.0f + tilt * 0.70f + glue * 0.25f, 0.4f, 2.2f);
-	const float drive = 1.0f + glue * 1.4f;
+	const float lowGain = std::clamp(1.0f - tilt * 0.72f + glue * 0.35f, 0.25f, 2.2f);
+	const float airGain = std::clamp(1.0f + tilt * 0.95f + glue * 0.30f, 0.25f, 2.5f);
+	const float drive = 1.0f + glue * 1.65f;
 
-	constexpr float kLowAlpha = 0.015f; // ~105 Hz low shelf split
-	constexpr float kAirAlpha = 0.65f;  // ~7.5 kHz air split
+	constexpr float kLowAlpha = 0.055f; // ~400 Hz musical low-mid weight split
+	constexpr float kAirAlpha = 0.25f;  // ~2.0 kHz presence & air sheen split
 	constexpr float kSmooth = 0.004f;   // ~5.6 ms de-click smoothing
 	if (!st.init) {
 		st.curLowGain = lowGain;
