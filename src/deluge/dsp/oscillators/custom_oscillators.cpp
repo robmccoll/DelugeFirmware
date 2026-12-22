@@ -460,7 +460,7 @@ void renderPhaseDistortion(uint32_t* startPhase, int32_t amplitude, int32_t* buf
 			uint32_t warped = static_cast<uint32_t>(pWarp * 4294967040.0f);
 			int32_t raw = -lookupSineQ31(warped + 0x40000000u) >> 1;
 			// Analytic DC compensation for narrow pulse resting at -cos(2*pi) = -1 over (1 - knee)
-			float pulseDC = (1.0f - knee) * 0.5f * b;
+			float pulseDC = (1.0f - knee) * b;
 			int32_t dcCorr = static_cast<int32_t>(pulseDC * static_cast<float>(0x3FFFFFFF));
 			out = raw + dcCorr;
 		}
