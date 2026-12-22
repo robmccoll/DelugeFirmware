@@ -104,7 +104,7 @@ inline void processDrift(int32_t* interleavedLR, int32_t numFrames, float* ringL
 		const float dR = readTap(ringR, baseDelay + st.driftR * maxPitchSamples);
 
 		// Warm 1-pole filter drift (aging capacitor feel)
-		const float lpAlpha = std::clamp(0.72f - filtAmt * 0.42f + st.filtDrift * filtAmt * 0.25f, 0.14f, 0.98f);
+		const float lpAlpha = std::clamp(0.85f - filtAmt * 0.72f + st.filtDrift * filtAmt * 0.22f, 0.05f, 0.98f);
 		st.lpL += lpAlpha * (dL - st.lpL);
 		st.lpR += lpAlpha * (dR - st.lpR);
 
@@ -138,7 +138,7 @@ inline void processBloom(int32_t* interleavedLR, int32_t numFrames, float* ringL
 
 	const float duckAmt = clampF(offsetNorm, 0.0f, 1.0f);
 	const float wet = clampF(depthNorm, 0.0f, 1.0f);
-	const float decay = 0.25f + clampF(fbkNorm, 0.0f, 1.0f) * 0.61f; // strictly < 0.86
+	const float decay = 0.25f + clampF(fbkNorm, 0.0f, 1.0f) * 0.715f; // strictly < 0.965
 	const float modHz = 0.15f + clampF(rateNorm, 0.0f, 1.0f) * 1.15f;
 
 	// Golden ambient prime-ratio tap offsets scaled cleanly inside ringSize
@@ -186,8 +186,8 @@ inline void processBloom(int32_t* interleavedLR, int32_t numFrames, float* ringL
 		const float tankR = (rA * 0.22f + rB * 0.30f + rC * 0.26f + rD * 0.22f);
 
 		// Silky VintageVerb-style HF damping inside tank
-		st.lpL += 0.32f * (tankL - st.lpL);
-		st.lpR += 0.32f * (tankR - st.lpR);
+		st.lpL += 0.42f * (tankL - st.lpL);
+		st.lpR += 0.42f * (tankR - st.lpR);
 
 		// Feed dry input + damped cross-fed tank back in
 		ringL[st.writePos] = clampF(dryL * 0.65f + st.lpR * decay, -1.5f, 1.5f);
@@ -221,6 +221,8 @@ struct CabSimState {
 	float midLpR{0.0f};
 	float cabLpL{0.0f};
 	float cabLpR{0.0f};
+	float cabLp2L{0.0f};
+	float cabLp2R{0.0f};
 	float optoEnv{0.0f};
 };
 
@@ -240,7 +242,7 @@ inline void processCabSim(int32_t* interleavedLR, int32_t numFrames, CabSimState
 
 	constexpr float kLowAlpha = 0.025f;  // ~180 Hz
 	constexpr float kMidAlpha = 0.16f;   // ~1.2 kHz
-	const float cabAlpha = std::clamp(0.22f + bright * 0.48f, 0.20f, 0.72f); // ~1.8kHz .. ~5.5kHz speaker rolloff
+	const float cabAlpha = std::clamp(0.18f + bright * 0.36f, 0.16f, 0.56f); // 2-pole ~1.4kHz .. ~5.0kHz speaker rolloff
 
 	for (int32_t i = 0; i < numFrames; i++) {
 		const float inL = static_cast<float>(interleavedLR[i * 2]) * kInvQ31;
@@ -271,13 +273,15 @@ inline void processCabSim(int32_t* interleavedLR, int32_t numFrames, CabSimState
 		const float stackL = lowL * lowGain + midL * midGain + hiL * highGain;
 		const float stackR = lowR * lowGain + midR * midGain + hiR * highGain;
 
-		// Speaker cabinet low-pass rolloff
+		// 2-pole (12 dB/oct) speaker cabinet low-pass rolloff
 		st.cabLpL += cabAlpha * (stackL - st.cabLpL);
 		st.cabLpR += cabAlpha * (stackR - st.cabLpR);
+		st.cabLp2L += cabAlpha * (st.cabLpL - st.cabLp2L);
+		st.cabLp2R += cabAlpha * (st.cabLpR - st.cabLp2R);
 
 		const float makeup = 1.0f + comp * 0.45f;
-		interleavedLR[i * 2] = static_cast<int32_t>(clampF(st.cabLpL * makeup) * kQ31Scale);
-		interleavedLR[i * 2 + 1] = static_cast<int32_t>(clampF(st.cabLpR * makeup) * kQ31Scale);
+		interleavedLR[i * 2] = static_cast<int32_t>(clampF(st.cabLp2L * makeup) * kQ31Scale);
+		interleavedLR[i * 2 + 1] = static_cast<int32_t>(clampF(st.cabLp2R * makeup) * kQ31Scale);
 	}
 }
 
