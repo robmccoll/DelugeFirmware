@@ -63,8 +63,8 @@ inline void processLpg(int32_t* interleavedLR, int32_t numFrames, LpgState& st, 
 	const float ring = clampF(fbkNorm, 0.0f, 1.0f);
 	const float speed = clampF(rateNorm, 0.0f, 1.0f);
 
-	// Blend weights between 2-pole LP (combo) and pure VCA
-	const float lpMix = std::clamp(1.0f - std::max(0.0f, (mode - 0.5f) * 2.0f), 0.0f, 1.0f);
+	// Blend weights between resonant SVF LP (combo) and pure VCA
+	const float lpMix = std::clamp(1.0f - std::max(0.0f, (mode - 0.65f) * 2.85f), 0.0f, 1.0f);
 	const float vcaMix = std::clamp(mode * 2.0f, 0.0f, 1.0f);
 
 	// Asymmetric vactrol physics: fast bright rise, sluggish memory-dependent dark fall
@@ -105,18 +105,18 @@ inline void processLpg(int32_t* interleavedLR, int32_t numFrames, LpgState& st, 
 		const float effL = (1.0f - sens) + sens * vL;
 		const float effR = (1.0f - sens) + sens * vR;
 
-		// 2-pole resonant SVF-like low-pass driven by vactrol
-		const float fL = std::clamp(0.015f + effL * effL * 0.72f, 0.012f, 0.78f);
-		const float fR = std::clamp(0.015f + effR * effR * 0.72f, 0.012f, 0.78f);
-		const float res = ring * 0.62f;
+		// Resonant Chamberlin SVF low-pass driven by vactrol for woody Buchla ping & bite
+		const float fL = std::clamp(0.018f + (effL * effL * effL) * 0.50f, 0.016f, 0.54f);
+		const float fR = std::clamp(0.018f + (effR * effR * effR) * 0.50f, 0.016f, 0.54f);
+		const float q = 1.15f - ring * 0.88f; // 1.15 (gentle) .. 0.27 (woody self-ringing ping)
 
-		const float xL = std::tanh(inL * (1.0f + ring * 0.45f) - st.s2L * res);
-		st.s1L += fL * (xL - st.s1L);
-		st.s2L += fL * (st.s1L - st.s2L);
+		const float hpL = std::tanh(inL * (1.0f + ring * 0.65f)) - st.s2L - q * st.s1L;
+		st.s1L = std::clamp(st.s1L + fL * hpL, -2.0f, 2.0f);
+		st.s2L = std::clamp(st.s2L + fL * st.s1L, -2.0f, 2.0f);
 
-		const float xR = std::tanh(inR * (1.0f + ring * 0.45f) - st.s2R * res);
-		st.s1R += fR * (xR - st.s1R);
-		st.s2R += fR * (st.s1R - st.s2R);
+		const float hpR = std::tanh(inR * (1.0f + ring * 0.65f)) - st.s2R - q * st.s1R;
+		st.s1R = std::clamp(st.s1R + fR * hpR, -2.0f, 2.0f);
+		st.s2R = std::clamp(st.s2R + fR * st.s1R, -2.0f, 2.0f);
 
 		// Pure LP mode stays at full amplitude when open; Combo & VCA also apply vactrol gain
 		const float ampL = (mode < 0.5f) ? (1.0f - vcaMix * 0.5f + vcaMix * 0.5f * effL) : effL;
