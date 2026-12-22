@@ -1,0 +1,1755 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Synthstrom Deluge — Desktop WASM</title>
+  <script src="coi-serviceworker.js"></script>
+  <style>
+    :root {
+      --bg: #0f1216;
+      --chassis: #1d2026;
+      --panel: #16191f;
+      --edge: #383e48;
+      --ink: #e5e7eb;
+      --muted: #98a2b3;
+      --sub: #6b7485;
+      --gold-a: #f0d386;
+      --gold-b: #c7a048;
+      --gold-c: #6d531d;
+      --btn-a: #343944;
+      --btn-b: #23272f;
+      --accent: #38bdf8;
+      --red-off: #2e1313;
+      --red-on: #ff3b30;
+    }
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(ellipse at 50% 0%, #1c222b 0%, #0d1014 75%);
+      color: var(--ink);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 14px 16px 24px;
+      gap: 10px;
+    }
+
+    /* Toolbar */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 8px 10px;
+      width: 100%;
+      max-width: 1180px;
+      font-size: 12px;
+      color: var(--muted);
+      background: rgba(24, 28, 35, 0.9);
+      border: 1px solid #2b313c;
+      border-radius: 10px;
+      padding: 8px 12px;
+    }
+    .toolbar button, .toolbar select {
+      background: #2b323e;
+      color: #f3f4f6;
+      border: 1px solid #414a5b;
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .toolbar button.primary { background: #2563eb; border-color: #3b82f6; }
+    .toolbar button:disabled { opacity: 0.45; cursor: default; }
+    .toolbar .spacer { flex: 1 1 auto; min-width: 10px; }
+    .meters {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 10px;
+    }
+    .meter-track {
+      width: 58px;
+      height: 6px;
+      background: #0c0e11;
+      border-radius: 3px;
+      overflow: hidden;
+      border: 1px solid #262b33;
+    }
+    .meter-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #22c55e, #eab308, #ef4444);
+    }
+
+    /* Deluge Hardware Chassis */
+    .deluge {
+      width: 100%;
+      max-width: 1180px;
+      background: linear-gradient(180deg, #232730 0%, #191c22 100%);
+      border: 2px solid var(--edge);
+      border-radius: 14px;
+      padding: 16px 20px 18px;
+      box-shadow: 0 28px 70px rgba(0,0,0,0.7), inset 0 1px 0 rgba(255,255,255,0.08);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Top Deck — matching official Deluge faceplate layout */
+    .top-deck {
+      display: grid;
+      grid-template-columns: 380px 1fr 315px;
+      gap: 14px;
+      align-items: end;
+    }
+
+    .brand-bar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 26px;
+      letter-spacing: -0.02em;
+      color: #e2e6ed;
+      margin-bottom: 6px;
+    }
+    .brand-dots {
+      display: grid;
+      grid-template-columns: repeat(4, 4px);
+      gap: 2px;
+      transform: rotate(-18deg);
+    }
+    .brand-dots span {
+      width: 4px; height: 4px; border-radius: 50%; background: #d0d5dd;
+    }
+    .brand-dots span.dim { opacity: 0.25; }
+
+    /* Left Wing: Scroll encoders + 2 Gold Knobs + 8 Mod buttons */
+    .left-wing {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .left-knobs-area {
+      display: grid;
+      grid-template-columns: 112px 1fr;
+      align-items: center;
+      gap: 6px;
+      min-height: 116px;
+    }
+    .scroll-cluster {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      align-items: flex-start;
+      padding-left: 6px;
+    }
+    .enc-inline {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 10px;
+      color: var(--muted);
+    }
+    .enc-inline.indent { margin-left: -4px; }
+    .gold-cluster {
+      position: relative;
+      height: 112px;
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+    }
+    .gold-unit {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .gold-unit.upper { margin-top: -28px; }
+    .gold-unit.lower { margin-top: 28px; }
+    .gold-leds {
+      display: flex;
+      flex-direction: column-reverse;
+      gap: 5px;
+    }
+    .gold-led {
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      background: #272216;
+      border: 1px solid #443b28;
+    }
+    .pad.pad-held {
+      outline: 2px solid rgba(255, 255, 255, 0.9);
+      outline-offset: -2px;
+    }
+    .hw-btn.led-on {
+      background: radial-gradient(circle at 40% 35%, #ff8a65 0%, #ff3b30 55%, #b71c1c 100%) !important;
+      border-color: #ff6e5a !important;
+      box-shadow: 0 0 10px rgba(255, 59, 48, 0.85), inset 0 1px 2px rgba(255, 220, 200, 0.65) !important;
+    }
+
+    /* Encoders */
+    .knob-black, .knob-gold, .knob-silver {
+      border-radius: 50%;
+      cursor: grab;
+      touch-action: none;
+      position: relative;
+      flex-shrink: 0;
+    }
+    .knob-black {
+      width: 44px;
+      height: 44px;
+      background: radial-gradient(circle at 32% 28%, #5b6372 0%, #262b34 65%, #12151a 100%);
+      border: 2px solid #4a5261;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.65);
+    }
+    .knob-black.lg { width: 48px; height: 48px; }
+    .knob-gold {
+      width: 50px;
+      height: 50px;
+      background: radial-gradient(circle at 32% 28%, var(--gold-a) 0%, var(--gold-b) 48%, var(--gold-c) 100%);
+      border: 2px solid #453411;
+      box-shadow: 0 5px 12px rgba(0,0,0,0.65);
+    }
+    .knob-silver {
+      width: 48px;
+      height: 48px;
+      background: radial-gradient(circle at 32% 28%, #cfd4dc 0%, #8a92a0 52%, #474d58 100%);
+      border: 2px solid #2e333c;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.6);
+    }
+    .knob-black::after, .knob-gold::after, .knob-silver::after {
+      content: "";
+      position: absolute;
+      top: 5px;
+      left: 50%;
+      width: 3px;
+      height: 11px;
+      border-radius: 2px;
+      transform: translateX(-50%);
+      background: rgba(10, 12, 16, 0.8);
+    }
+    .knob-black.held, .knob-gold.held, .knob-silver.held {
+      box-shadow: 0 0 0 2px #bae6fd, 0 0 12px rgba(56, 189, 248, 0.85), inset 0 2px 6px rgba(0,0,0,0.75);
+      transform: scale(0.96);
+    }
+
+    /* 8 Gold Knob Function Buttons */
+    .mod-btn-row {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 4px;
+      background: #14171c;
+      border: 1px solid #303642;
+      border-radius: 8px;
+      padding: 6px 5px;
+    }
+    .mod-cell {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      font-size: 7px;
+      line-height: 1.1;
+      color: var(--muted);
+      text-align: center;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+    }
+
+    /* Round Silicone Hardware Buttons */
+    .hw-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #444b59 0%, #242933 85%);
+      border: 1.5px solid #525a6a;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.6);
+      cursor: pointer;
+      padding: 0;
+      flex-shrink: 0;
+    }
+    .hw-btn.sm { width: 18px; height: 18px; }
+    .hw-btn:active, .hw-btn.held {
+      background: radial-gradient(circle at 50% 50%, #7dd3fc 0%, var(--accent) 70%);
+      border-color: #bae6fd;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.75);
+    }
+    .hw-btn.shift-latched {
+      background: radial-gradient(circle at 50% 50%, #fde047 0%, #eab308 75%);
+      border-color: #fef08a;
+      box-shadow: 0 0 10px rgba(234, 179, 8, 0.85);
+    }
+
+    /* Center Wing: Display + Select + Mode Buttons */
+    .center-wing {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .center-bezel {
+      background: #14171c;
+      border: 1px solid #353c49;
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .display-row {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      align-items: center;
+      gap: 12px;
+    }
+    .select-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      font-size: 9px;
+      color: var(--muted);
+    }
+    .seven-seg {
+      background: #090404;
+      border: 2px solid #2c1818;
+      border-radius: 7px;
+      padding: 6px 10px;
+      display: flex;
+      justify-content: space-around;
+      align-items: center;
+      box-shadow: inset 0 0 18px rgba(0,0,0,0.9);
+      height: 58px;
+    }
+    .mode-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px 12px;
+      align-items: center;
+    }
+    .mode-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .lbl-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 9px;
+      font-weight: 700;
+      color: #d0d5dd;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .lbl-btn .sub {
+      display: inline-block;
+      border: 1px solid #6b7485;
+      border-radius: 2px;
+      padding: 0 3px;
+      font-size: 7.5px;
+      color: #9aa4b6;
+      margin-left: 2px;
+    }
+    .lbl-btn.vert {
+      flex-direction: column;
+      gap: 3px;
+      font-size: 8.5px;
+    }
+
+    /* Right Wing: BACK/LOAD/SAVE/LEARN + TEMPO/TAP/SYNC/TRIPLETS + OUT/PLAY/REC/SHIFT */
+    .right-wing {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .right-top-knobs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      align-items: center;
+      padding-left: 4px;
+    }
+    .right-btn-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px 8px;
+      align-items: center;
+    }
+
+    /* Pad Matrix (16x8 main + 2x8 sidebar) */
+    .pad-grid-wrap {
+      background: #101216;
+      border: 1px solid #2d333f;
+      border-radius: 10px;
+      padding: 10px 10px 8px;
+    }
+    .pad-grid {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(16, 1fr) 12px repeat(2, 1fr);
+      grid-template-rows: repeat(8, 1fr);
+      column-gap: 11px;
+      row-gap: 15px;
+      padding-left: 10px;
+      padding-bottom: 14px;
+    }
+    .pad-silkscreen {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: visible;
+      z-index: 2;
+    }
+    .silk-h {
+      position: absolute;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 12px;
+      transform: translateY(-1px);
+      font-size: 6.2px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #9aa4b6;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .silk-h::before,
+    .silk-h::after {
+      content: "";
+      flex: 1 1 auto;
+      height: 4px;
+      border-bottom: 1px solid rgba(154, 164, 182, 0.42);
+    }
+    .silk-h::before {
+      border-left: 1px solid rgba(154, 164, 182, 0.42);
+      margin-right: 3px;
+    }
+    .silk-h::after {
+      border-right: 1px solid rgba(154, 164, 182, 0.42);
+      margin-left: 3px;
+    }
+    .silk-h.solo::before,
+    .silk-h.solo::after {
+      border-left: none;
+      border-right: none;
+      margin: 0 2px;
+    }
+    .silk-h .silk-txt {
+      padding: 0 1px;
+      line-height: 1;
+    }
+    .silk-v {
+      position: absolute;
+      font-size: 6.2px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: #aeb7c6;
+      text-transform: uppercase;
+      white-space: nowrap;
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+      line-height: 1;
+      text-align: left;
+    }
+    .silk-v.mid {
+      color: #8f98a8;
+      font-size: 5.8px;
+    }
+    .pad-gap { pointer-events: none; }
+    .pad {
+      aspect-ratio: 1 / 1;
+      border-radius: 5px;
+      background: #232730;
+      border: 1px solid rgba(255,255,255,0.09);
+      box-shadow: inset 0 -2px 4px rgba(0,0,0,0.55);
+      cursor: pointer;
+    }
+    .pad:active { transform: scale(0.93); }
+    .pad-labels {
+      display: grid;
+      grid-template-columns: repeat(16, 1fr) 12px repeat(2, 1fr);
+      column-gap: 11px;
+      padding-left: 10px;
+      margin-top: 2px;
+      font-size: 6.5px;
+      color: var(--sub);
+      text-align: center;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      line-height: 1.15;
+    }
+
+    .footer-note {
+      font-size: 11px;
+      color: var(--sub);
+      text-align: center;
+    }
+    @media (max-width: 1020px) {
+      .top-deck { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <span id="status">Loading Deluge WASM…</span>
+    <button id="audioBtn" class="primary" disabled>Start Audio</button>
+    <button id="noteBtn" disabled title="Or hold Z–M on keyboard (C4–B4)">Hold C4</button>
+    <select id="sdMode" title="Choose how much of your SD card to copy into browser memory">
+      <option value="meta" selected>SD: Metadata + sync-on-demand samples (fast mount)</option>
+      <option value="small">SD: Include small samples (≤2 MB)</option>
+      <option value="full">SD: Up to 8 MB/file (64 MB max)</option>
+    </select>
+    <button id="mountSdBtn" disabled>Mount SD Folder</button>
+    <button id="mountOpfsBtn" disabled>Use OPFS SD</button>
+    <button id="syncSdBtn" disabled>Sync SD</button>
+    <button id="cancelSdBtn" hidden>Cancel</button>
+    <span id="sdStatus">SD: unmounted</span>
+    <span class="spacer"></span>
+    <span class="meters">
+      <span>L</span><span class="meter-track"><span class="meter-fill" id="meterL"></span></span>
+      <span>R</span><span class="meter-track"><span class="meter-fill" id="meterR"></span></span>
+    </span>
+    <span id="telemetry">7seg: "----"</span>
+  </div>
+
+  <div class="deluge">
+    <!-- TOP DECK (matches official Deluge faceplate layout) -->
+    <div class="top-deck">
+      <!-- LEFT WING -->
+      <div class="left-wing">
+        <div class="left-knobs-area">
+          <div class="scroll-cluster">
+            <div class="enc-inline">
+              <div class="knob-black" id="xEnc" data-btn="153" title="Horizontal Scroll (click = press)"></div>
+              <span>◄ ►</span>
+            </div>
+            <div class="enc-inline indent">
+              <div class="knob-black" id="yEnc" data-btn="144" title="Vertical Scroll (click = press)"></div>
+              <span>▼ ▲</span>
+            </div>
+          </div>
+          <div class="gold-cluster">
+            <div class="gold-unit upper">
+              <div class="gold-leds" id="knob1Leds"></div>
+              <div class="knob-gold" id="knob1" data-btn="171" title="Upper Gold Knob (drag/scroll, click = press)"></div>
+            </div>
+            <div class="gold-unit lower">
+              <div class="gold-leds" id="knob0Leds"></div>
+              <div class="knob-gold" id="knob0" data-btn="162" title="Lower Gold Knob (drag/scroll, click = press)"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mod-btn-row">
+          <div class="mod-cell"><span>LEVEL</span><button class="hw-btn sm" data-btn="145" data-led="1" title="MOD 0: LEVEL / PAN"></button><span>PAN</span></div>
+          <div class="mod-cell"><span>CUTOFF</span><button class="hw-btn sm" data-btn="154" data-led="10" title="MOD 1: CUTOFF/FM / RES/FM"></button><span>RES/FM</span></div>
+          <div class="mod-cell"><span>ATTACK</span><button class="hw-btn sm" data-btn="163" data-led="19" title="MOD 2: ATTACK / RELEASE"></button><span>RELEASE</span></div>
+          <div class="mod-cell"><span>DELAY</span><button class="hw-btn sm" data-btn="172" data-led="28" title="MOD 3: DELAY TIME / AMOUNT"></button><span>AMOUNT</span></div>
+          <div class="mod-cell"><span>SIDECH</span><button class="hw-btn sm" data-btn="146" data-led="2" title="MOD 4: SIDECHAIN / REVERB"></button><span>REVERB</span></div>
+          <div class="mod-cell"><span>MOD RT</span><button class="hw-btn sm" data-btn="155" data-led="11" title="MOD 5: MOD RATE / DEPTH"></button><span>DEPTH</span></div>
+          <div class="mod-cell"><span>STUTTR</span><button class="hw-btn sm" data-btn="164" data-led="20" title="MOD 6: STUTTER / CUSTOM 1"></button><span>CUST 1</span></div>
+          <div class="mod-cell"><span>CUST 2</span><button class="hw-btn sm" data-btn="173" data-led="29" title="MOD 7: CUSTOM 2 / CUSTOM 3"></button><span>CUST 3</span></div>
+        </div>
+      </div>
+
+      <!-- CENTER WING -->
+      <div class="center-wing">
+        <div class="brand-bar">
+          <div class="brand-dots">
+            <span></span><span></span><span class="dim"></span><span></span>
+            <span class="dim"></span><span></span><span></span><span></span>
+            <span></span><span class="dim"></span><span></span><span></span>
+            <span></span><span></span><span></span><span class="dim"></span>
+          </div>
+          <span>deluge</span>
+        </div>
+
+        <div class="center-bezel">
+          <div class="display-row">
+            <div class="select-wrap">
+              <div class="knob-black lg" id="selectEnc" data-btn="175" title="SELECT Encoder (drag/scroll, click = press)"></div>
+              <span>SELECT</span>
+            </div>
+            <div class="seven-seg" id="sevenSeg"></div>
+          </div>
+
+          <div class="mode-grid">
+            <div class="mode-row">
+              <div class="lbl-btn"><button class="hw-btn sm" data-btn="147" data-led="3"></button>AFFECT<br>ENTIRE</div>
+              <div class="lbl-btn vert"><button class="hw-btn sm" data-btn="156" data-led="12"></button>SONG</div>
+              <div class="lbl-btn vert"><button class="hw-btn sm" data-btn="165" data-led="21"></button>CLIP</div>
+            </div>
+            <div class="mode-row">
+              <div class="lbl-btn vert"><button class="hw-btn sm" data-btn="149" data-led="5"></button>SYNTH</div>
+              <div class="lbl-btn vert"><button class="hw-btn sm" data-btn="158" data-led="14"></button>KIT</div>
+              <div class="lbl-btn vert"><button class="hw-btn sm" data-btn="167" data-led="23"></button>MIDI</div>
+              <div class="lbl-btn vert"><button class="hw-btn sm" data-btn="176" data-led="32"></button>CV</div>
+            </div>
+          </div>
+
+          <div class="mode-row" style="justify-content: space-around; padding-top: 2px;">
+            <div class="lbl-btn"><button class="hw-btn sm" data-btn="174" data-led="30"></button>KEYBOARD</div>
+            <div class="lbl-btn"><button class="hw-btn sm" data-btn="150" data-led="6"></button>SCALE</div>
+            <div class="lbl-btn"><button class="hw-btn sm" data-btn="168" data-led="24"></button>CROSS-SCREEN</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT WING -->
+      <div class="right-wing">
+        <div class="right-top-knobs">
+          <div class="enc-inline">
+            <div class="knob-black lg" id="tempoEnc" data-btn="157" title="TEMPO Encoder (click = press)"></div>
+            <span>TEMPO<br><span style="color:#6b7485;font-size:8px">SWING / SYNC</span></span>
+          </div>
+          <div class="enc-inline">
+            <div class="knob-silver" id="outKnob" title="Output Level (visual)"></div>
+            <span>OUTPUT<br>LEVEL</span>
+          </div>
+        </div>
+
+        <div class="right-btn-grid">
+          <div class="lbl-btn"><button class="hw-btn" data-btn="160" data-led="16"></button><span>BACK<span class="sub">REDO</span></span></div>
+          <div class="lbl-btn"><button class="hw-btn" data-btn="178" data-led="34"></button><span>TAP<br>TEMPO</span></div>
+          <div class="lbl-btn"><button class="hw-btn" data-btn="179" data-led="35"></button><span>PLAY</span></div>
+
+          <div class="lbl-btn"><button class="hw-btn" data-btn="159" data-led="15"></button><span>LOAD<span class="sub">NEW</span></span></div>
+          <div class="lbl-btn"><button class="hw-btn" data-btn="169" data-led="25"></button><span>SYNC-<br>SCALING</span></div>
+          <div class="lbl-btn"><button class="hw-btn" data-btn="170" data-led="26"></button><span>REC<span class="sub">RESAMP</span></span></div>
+
+          <div class="lbl-btn"><button class="hw-btn" data-btn="177" data-led="33"></button><span>SAVE<span class="sub">DEL</span></span></div>
+          <div class="lbl-btn"><button class="hw-btn" data-btn="161" data-led="17"></button><span>TRIPLETS<br>VIEW</span></div>
+          <div class="lbl-btn"><button class="hw-btn" id="shiftBtn" data-btn="152" data-led="8" title="Hold Shift key or click to toggle Shift latch"></button><span>SHIFT</span></div>
+
+          <div class="lbl-btn"><button class="hw-btn" data-btn="151" data-led="7"></button><span>LEARN /<br>INPUT</span></div>
+          <div style="font-size:8px;color:#6b7485" id="menuDepth">depth: 0</div>
+          <div style="font-size:8px;color:#6b7485" id="timerReadout">0 ms</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MAIN 16x8 PAD MATRIX + 2x8 SIDEBAR -->
+    <div class="pad-grid-wrap">
+      <div class="pad-grid" id="padGrid"></div>
+      <div class="pad-labels">
+        <span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span>
+        <span></span>
+        <span>MUTE<br>/ LAUNCH</span><span>AUDITION<br>/ SECTION</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer-note">
+    Tip: Hold <b>Space</b> and click pads or buttons to keep them held (e.g. <b>Space</b> + <b>LOAD</b> + <b>SYNTH</b>/<b>KIT</b>) until you release <b>Space</b>. Click <b>SHIFT</b> (latches yellow) or hold keyboard <b>Shift</b> for shortcut pads. Hold <b>Z–M</b> for C4–B4 audio after clicking <b>Start Audio</b>.
+  </div>
+
+  <script src="sd_fs.js"></script>
+  <script>
+    const SEG_POLYS = [
+      [0x40, "M6,4 L24,4 L21,8 L9,8 Z"],
+      [0x20, "M25,5 L29,8 L27,23 L23,20 Z"],
+      [0x10, "M23,26 L27,29 L25,44 L21,41 Z"],
+      [0x08, "M5,45 L21,45 L18,41 L8,41 Z"],
+      [0x04, "M2,29 L6,26 L4,41 L0,44 Z"],
+      [0x02, "M4,8 L8,5 L6,20 L2,23 Z"],
+      [0x01, "M7,23 L21,23 L24,25 L20,27 L6,27 L3,25 Z"],
+    ];
+
+    // Deluge faceplate silk-screen shortcut labels (from hardware faceplate reference)
+    // Horizontal entries: [row_y (7=top..0=bottom), xStart, xEnd, label]
+    const FACEPLATE_H_LABELS = [
+      // Row y=7 (top)
+      [7, 0, 1, "WAVEFORM"],
+      [7, 2, 2, "NOISE"],
+      [7, 3, 3, "OSC SYNC"],
+      [7, 6, 6, "SATURATION"],
+      [7, 8, 11, "FREQUENCY"],
+      [7, 12, 12, "RATE"],
+      [7, 13, 13, "ROOM SIZE"],
+      [7, 14, 14, "X"],
+      [7, 15, 15, "Y"],
+      // Row y=6
+      [6, 0, 1, "INTERPOLATION"],
+      [6, 2, 3, "WAVETABLE"],
+      [6, 4, 5, "DESTINATION"],
+      [6, 6, 6, "BITCRUSH"],
+      [6, 8, 9, "RESONANCE"],
+      [6, 10, 11, "ADJUST"],
+      [6, 12, 12, "DEPTH"],
+      [6, 13, 13, "DAMPENING"],
+      [6, 14, 14, "ENV 1"],
+      [6, 15, 15, "ENV 2"],
+      // Row y=5
+      [5, 0, 1, "BROWSE"],
+      [5, 2, 3, "FEEDBACK"],
+      [5, 6, 6, "DECIMATION"],
+      [5, 8, 9, "dB / OCT"],
+      [5, 10, 10, "SEND"],
+      [5, 11, 11, "NAME"],
+      [5, 12, 12, "FEEDBACK"],
+      [5, 13, 13, "WIDTH"],
+      [5, 14, 14, "LFO 1"],
+      [5, 15, 15, "LFO 2"],
+      // Row y=4
+      [4, 0, 1, "RECORD"],
+      [4, 2, 3, "RETRIG PHASE"],
+      [4, 6, 6, "SYNTH MODE"],
+      [4, 7, 7, "NUMBER"],
+      [4, 10, 10, "SHAPE"],
+      [4, 11, 11, "MODE"],
+      [4, 12, 12, "OFFSET"],
+      [4, 13, 13, "PAN"],
+      [4, 14, 14, "STEREO"],
+      [4, 15, 15, "SIDECHAIN"],
+      // Row y=3
+      [3, 0, 1, "PITCH / SPEED"],
+      [3, 2, 3, "PW"],
+      [3, 6, 6, "PAN"],
+      [3, 7, 7, "DETUNE"],
+      [3, 8, 9, "ATTACK"],
+      [3, 10, 10, "ATTACK"],
+      [3, 11, 11, "OCTAVES"],
+      [3, 12, 12, "TYPE"],
+      [3, 13, 13, "AMOUNT"],
+      [3, 14, 14, "AMOUNT"],
+      [3, 15, 15, "NOTE"],
+      // Row y=2
+      [2, 0, 1, "SPEED"],
+      [2, 2, 3, "TYPE"],
+      [2, 6, 6, "VIBRATO"],
+      [2, 7, 7, "PRIORITY"],
+      [2, 8, 9, "DECAY"],
+      [2, 10, 10, "VOL DUCK"],
+      [2, 11, 11, "GATE"],
+      [2, 12, 12, "SHAPE"],
+      [2, 14, 14, "ANALOG"],
+      [2, 15, 15, "RANDOM"],
+      // Row y=1
+      [1, 0, 1, "REVERSE"],
+      [1, 2, 3, "TRANSPOSE"],
+      [1, 7, 7, "POLYPHONY"],
+      [1, 8, 9, "SUSTAIN"],
+      [1, 10, 11, "SYNC"],
+      [1, 12, 13, "SYNC"],
+      [1, 15, 15, "VELOCITY"],
+      // Row y=0 (bottom)
+      [0, 0, 1, "MODE"],
+      [0, 2, 3, "LEVEL"],
+      [0, 7, 7, "PORTA"],
+      [0, 8, 9, "RELEASE"],
+      [0, 10, 10, "RELEASE"],
+      [0, 11, 11, "RATE"],
+      [0, 15, 15, "AFTERTOUCH"],
+    ];
+
+    // Vertical section labels running along left edge of column col: [col, yBottom, label, isMid]
+    const FACEPLATE_V_LABELS = [
+      [0, 0, "SAMPLE 1", false],
+      [1, 0, "SAMPLE 2", false],
+      [2, 0, "OSC 1", false],
+      [3, 0, "OSC 2", false],
+      [4, 0, "FM MOD 1", false],
+      [5, 0, "FM MOD 2", false],
+      [6, 0, "MASTER", false],
+      [7, 0, "VOICE", false],
+      [8, 0, "ENVELOPE 1", false],
+      [9, 0, "ENVELOPE 2", false],
+      [10, 0, "SIDECHAIN", false],
+      [11, 0, "ARP", false],
+      [12, 0, "LFO 1", false],
+      [13, 0, "LFO 2", false],
+      [14, 0, "DELAY", false],
+      [15, 0, "MOD SOURCES", false],
+      // Mid-column vertical group labels
+      [6, 5, "DISTORTION", true],
+      [7, 3, "UNISON", true],
+      [8, 5, "LPF", true],
+      [9, 5, "HPF", true],
+      [10, 6, "BASS", true],
+      [11, 6, "TREBLE", true],
+      [12, 3, "MOD FX", true],
+      [13, 3, "REVERB", true],
+    ];
+
+    // Build 18x8 pad DOM
+    const padEls = new Array(18 * 8);
+    const padGrid = document.getElementById("padGrid");
+    for (let y = 7; y >= 0; y--) {
+      for (let x = 0; x < 18; x++) {
+        if (x === 16) {
+          const gap = document.createElement("div");
+          gap.className = "pad-gap";
+          padGrid.appendChild(gap);
+        }
+        const el = document.createElement("div");
+        el.className = "pad";
+        el.dataset.x = x;
+        el.dataset.y = y;
+        padGrid.appendChild(el);
+        padEls[y * 18 + x] = el;
+      }
+    }
+
+    // Build and position silk-screen overlay over padGrid
+    const silkLayer = document.createElement("div");
+    silkLayer.className = "pad-silkscreen";
+    padGrid.appendChild(silkLayer);
+
+    const silkHEls = FACEPLATE_H_LABELS.map(([row, x0, x1, text]) => {
+      const el = document.createElement("div");
+      el.className = x0 === x1 ? "silk-h solo" : "silk-h";
+      const span = document.createElement("span");
+      span.className = "silk-txt";
+      span.textContent = text;
+      el.appendChild(span);
+      silkLayer.appendChild(el);
+      return { el, row, x0, x1 };
+    });
+
+    const silkVEls = FACEPLATE_V_LABELS.map(([col, yBot, text, isMid]) => {
+      const el = document.createElement("div");
+      el.className = isMid ? "silk-v mid" : "silk-v";
+      el.textContent = text;
+      silkLayer.appendChild(el);
+      return { el, col, yBot, isMid };
+    });
+
+    function layoutSilkscreen() {
+      const gr = padGrid.getBoundingClientRect();
+      if (gr.width === 0 || gr.height === 0) return;
+
+      for (const item of silkHEls) {
+        const leftPad = padEls[item.row * 18 + item.x0].getBoundingClientRect();
+        const rightPad = padEls[item.row * 18 + item.x1].getBoundingClientRect();
+        const left = leftPad.left - gr.left;
+        const width = rightPad.right - leftPad.left;
+        const top = leftPad.bottom - gr.top + 2;
+        item.el.style.left = `${left}px`;
+        item.el.style.top = `${top}px`;
+        item.el.style.width = `${width}px`;
+      }
+
+      for (const item of silkVEls) {
+        const padRect = padEls[item.yBot * 18 + item.col].getBoundingClientRect();
+        const left = padRect.left - gr.left - 8;
+        const bottom = gr.bottom - padRect.bottom + 2;
+        item.el.style.left = `${left}px`;
+        item.el.style.bottom = `${bottom}px`;
+      }
+    }
+
+    if (typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(layoutSilkscreen).observe(padGrid);
+    } else {
+      window.addEventListener("resize", layoutSilkscreen);
+    }
+    requestAnimationFrame(layoutSilkscreen);
+
+    // Build 4-digit 7-seg SVG
+    const segEls = [];
+    const sevenSegDiv = document.getElementById("sevenSeg");
+    for (let i = 0; i < 4; i++) {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 36 48");
+      svg.setAttribute("width", "36");
+      svg.setAttribute("height", "44");
+      const paths = [];
+      for (const [mask, d] of SEG_POLYS) {
+        const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        p.setAttribute("d", d);
+        p.setAttribute("fill", "#2e1313");
+        svg.appendChild(p);
+        paths.push([mask, p]);
+      }
+      const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      dot.setAttribute("cx", "32");
+      dot.setAttribute("cy", "43");
+      dot.setAttribute("r", "2.6");
+      dot.setAttribute("fill", "#2e1313");
+      svg.appendChild(dot);
+      sevenSegDiv.appendChild(svg);
+      segEls.push({ paths, dot });
+    }
+
+    // Build Gold Knob 4-LED indicators
+    const knobLedEls = [[], []];
+    for (let k = 0; k < 2; k++) {
+      const row = document.getElementById(`knob${k}Leds`);
+      for (let i = 0; i < 4; i++) {
+        const d = document.createElement("div");
+        d.className = "gold-led";
+        row.appendChild(d);
+        knobLedEls[k].push(d);
+      }
+    }
+
+    const statusEl = document.getElementById("status");
+    const audioBtn = document.getElementById("audioBtn");
+    const noteBtn = document.getElementById("noteBtn");
+    const mountSdBtn = document.getElementById("mountSdBtn");
+    const mountOpfsBtn = document.getElementById("mountOpfsBtn");
+    const syncSdBtn = document.getElementById("syncSdBtn");
+    const cancelSdBtn = document.getElementById("cancelSdBtn");
+    const sdModeEl = document.getElementById("sdMode");
+    const sdStatus = document.getElementById("sdStatus");
+    const telemetryEl = document.getElementById("telemetry");
+    const menuDepthEl = document.getElementById("menuDepth");
+    const timerReadoutEl = document.getElementById("timerReadout");
+    const meterL = document.getElementById("meterL");
+    const meterR = document.getElementById("meterR");
+    const shiftBtn = document.getElementById("shiftBtn");
+
+    function getSdOpts(onProgress) {
+      const mode = sdModeEl.value;
+      if (mode === "small") {
+        return { skipSamples: false, maxFileBytes: 2 * 1024 * 1024, maxTotalBytes: 64 * 1024 * 1024, onProgress };
+      }
+      if (mode === "full") {
+        return { skipSamples: false, maxFileBytes: 8 * 1024 * 1024, maxTotalBytes: 64 * 1024 * 1024, onProgress };
+      }
+      return { skipSamples: true, maxFileBytes: 256 * 1024, maxTotalBytes: 32 * 1024 * 1024, onProgress };
+    }
+
+    const CTRL_BYTES = 64;
+    const SAB_BYTES = 16 * 1024 * 1024; // 16 MB transfer buffer (larger files stream in chunks)
+    const STATE_IDLE = 0;
+    const STATE_REQUEST = 1;
+    const STATE_OK = 2;
+    const STATE_NOT_FOUND = 3;
+    const STATE_ERROR = 4;
+    const STATE_CHUNK_MORE = 5;
+    const SD_MOUNT = "/sd";
+    const IGNORE_NAMES = new Set([".DS_Store", ".Trashes", ".Spotlight-V100", ".fseventsd", "System Volume Information", "$RECYCLE.BIN"]);
+    const SKIP_HEAVY_DIRS = new Set(["SAMPLES", "BACKUPS", "ARCHIVE", "TMP", "TEMP"]);
+    const SKIP_BINARY_EXTS = /\.(wav|aif|aiff|mp3|flac|ogg|bin|img|zip|tar|gz)$/i;
+
+    function shouldIgnoreSdName(name) {
+      return IGNORE_NAMES.has(name) || name.startsWith("._");
+    }
+
+    (function startWorkerApp() {
+      if (!window.crossOriginIsolated || typeof SharedArrayBuffer === "undefined") {
+        statusEl.textContent = (window.isSecureContext && "serviceWorker" in navigator) ? "Enabling cross-origin isolation (reloading once)…" : "Needs COOP/COEP headers — run: python3 serve_coop_coep.py";
+        statusEl.style.color = "#ff6b6b";
+        return;
+      }
+
+      const sab = new SharedArrayBuffer(SAB_BYTES);
+      const ctrl = new Int32Array(sab, 0, CTRL_BYTES >> 2);
+      const dataView = new Uint8Array(sab, CTRL_BYTES);
+      const decoder = new TextDecoder();
+
+      const ledBtns = Array.from(document.querySelectorAll("[data-led]")).map((el) => ({
+        el,
+        idx: Number(el.dataset.led),
+        prev: -1,
+      }));
+      const ledIds = ledBtns.map((b) => b.idx);
+
+      const worker = new Worker("deluge_worker.js");
+
+      // Thin Worker input bridges (keeps all existing pad/knob/Space+click/keyboard code identical)
+      const padAction = (x, y, on) => worker.postMessage({ type: "pad", x, y, on });
+      const btnAction = (id, on) => worker.postMessage({ type: "btn", id, on });
+      const selEnc = (delta) => worker.postMessage({ type: "selectEnc", delta });
+      const encRot = (which, delta) => worker.postMessage({ type: "enc", which, delta });
+      const modEnc = (which, delta) => worker.postMessage({ type: "modEnc", which, delta });
+      const noteOn = (note, vel) => worker.postMessage({ type: "noteOn", note, vel });
+      const noteOff = (note) => worker.postMessage({ type: "noteOff", note });
+
+      // Lazy, case-insensitive handle resolver for true synchronous SD reads from any multi-GB folder
+      let activeSdHandle = null;
+      let cancelRequested = false;
+      const dirCache = new Map(); // normalized dir path -> FileSystemDirectoryHandle
+      const dirEntriesCache = new Map(); // normalized dir path -> Map<UPPER_NAME, actualName>
+      const fileCache = new Map(); // normalized file path -> File
+
+      function resetSdCaches(rootHandle) {
+        activeSdHandle = rootHandle || null;
+        dirCache.clear();
+        dirEntriesCache.clear();
+        fileCache.clear();
+        if (rootHandle) dirCache.set("", rootHandle);
+      }
+
+      async function getChildActualName(dirHandle, dirKey, targetName) {
+        let map = dirEntriesCache.get(dirKey);
+        if (!map) {
+          map = new Map();
+          for await (const [name] of dirHandle.entries()) {
+            map.set(name.toUpperCase(), name);
+          }
+          dirEntriesCache.set(dirKey, map);
+        }
+        return map.get(targetName.toUpperCase()) || null;
+      }
+
+      async function resolveFileHandle(relPath) {
+        if (!activeSdHandle) return null;
+        const parts = relPath.split("/").filter(Boolean);
+        if (parts.length === 0) return null;
+        let curHandle = activeSdHandle;
+        let curKey = "";
+        for (let i = 0; i < parts.length - 1; i++) {
+          const nextKey = curKey ? `${curKey}/${parts[i].toUpperCase()}` : parts[i].toUpperCase();
+          let nextHandle = dirCache.get(nextKey);
+          if (!nextHandle) {
+            let actual = null;
+            try {
+              nextHandle = await curHandle.getDirectoryHandle(parts[i]);
+            } catch {
+              actual = await getChildActualName(curHandle, curKey, parts[i]);
+              if (!actual) return null;
+              try {
+                nextHandle = await curHandle.getDirectoryHandle(actual);
+              } catch {
+                return null;
+              }
+            }
+            dirCache.set(nextKey, nextHandle);
+          }
+          curHandle = nextHandle;
+          curKey = nextKey;
+        }
+        const leaf = parts[parts.length - 1];
+        try {
+          return await curHandle.getFileHandle(leaf);
+        } catch {
+          const actual = await getChildActualName(curHandle, curKey, leaf);
+          if (!actual) return null;
+          try {
+            return await curHandle.getFileHandle(actual);
+          } catch {
+            return null;
+          }
+        }
+      }
+
+      async function handleSyncIo() {
+        try {
+          const pathLen = Atomics.load(ctrl, 2);
+          const offset = Atomics.load(ctrl, 3);
+          const relPath = decoder.decode(dataView.slice(0, pathLen));
+          const cacheKey = relPath.toUpperCase();
+          let file = fileCache.get(cacheKey);
+          if (!file) {
+            const fh = await resolveFileHandle(relPath);
+            if (!fh) {
+              Atomics.store(ctrl, 0, STATE_NOT_FOUND);
+              Atomics.notify(ctrl, 0);
+              return;
+            }
+            file = await fh.getFile();
+            if (fileCache.size > 64) {
+              const firstKey = fileCache.keys().next().value;
+              fileCache.delete(firstKey);
+            }
+            fileCache.set(cacheKey, file);
+          }
+          const size = file.size || 0;
+          const end = Math.min(size, offset + dataView.byteLength);
+          const sliceBuf = end > offset ? new Uint8Array(await file.slice(offset, end).arrayBuffer()) : new Uint8Array(0);
+          dataView.set(sliceBuf, 0);
+          Atomics.store(ctrl, 1, size);
+          Atomics.store(ctrl, 4, sliceBuf.byteLength);
+          const done = end >= size;
+          Atomics.store(ctrl, 0, done ? STATE_OK : STATE_CHUNK_MORE);
+          Atomics.notify(ctrl, 0);
+        } catch (err) {
+          console.warn("[sync-io] main-thread error:", err);
+          Atomics.store(ctrl, 0, STATE_ERROR);
+          Atomics.notify(ctrl, 0);
+        }
+      }
+
+      // Mount helper: walks metadata into worker MEMFS quickly, keeps activeSdHandle for sync reads
+      const mountResolvers = new Map();
+      let nextReqId = 1;
+
+      async function walkToWorker(dirHandle, targetPath, stats, opts, batch) {
+        for await (const [name, entry] of dirHandle.entries()) {
+          if (cancelRequested) return;
+          if (shouldIgnoreSdName(name)) {
+            stats.skipped++;
+            continue;
+          }
+          stats.seen++;
+          if (stats.seen % 16 === 0) {
+            if (opts.onProgress) opts.onProgress(stats);
+            await new Promise((r) => setTimeout(r, 0));
+          }
+          const childPath = targetPath + "/" + name;
+          if (entry.kind === "directory") {
+            if (opts.skipSamples && SKIP_HEAVY_DIRS.has(name.toUpperCase()) && targetPath === SD_MOUNT) {
+              stats.dirs++;
+              stats.skippedDirs++;
+              continue;
+            }
+            stats.dirs++;
+            await walkToWorker(entry, childPath, stats, opts, batch);
+          } else if (entry.kind === "file") {
+            if (opts.skipSamples && SKIP_BINARY_EXTS.test(name)) {
+              stats.skipped++;
+              continue;
+            }
+            try {
+              const file = await entry.getFile();
+              const size = file.size || 0;
+              if (size > opts.maxFileBytes || stats.bytes + size > opts.maxTotalBytes) {
+                stats.skipped++;
+                stats.skippedBytes += size;
+                continue;
+              }
+              const buf = await file.arrayBuffer();
+              batch.push({ path: childPath, buf });
+              stats.files++;
+              stats.bytes += buf.byteLength;
+              if (batch.length >= 24) {
+                const transfer = batch.map((f) => f.buf);
+                worker.postMessage({ type: "sd-batch", files: batch }, transfer);
+                batch.length = 0;
+              }
+            } catch (err) {
+              stats.errors++;
+              stats.skipped++;
+            }
+          }
+        }
+      }
+
+      async function mountHandleInWorker(handle, opts) {
+        cancelRequested = false;
+        resetSdCaches(handle);
+        worker.postMessage({ type: "sd-reset", dirs: [SD_MOUNT + "/SAMPLES"] });
+        const stats = { seen: 0, files: 0, dirs: 0, bytes: 0, skipped: 0, skippedDirs: 0, skippedBytes: 0, errors: 0 };
+        const batch = [];
+        await walkToWorker(handle, SD_MOUNT, stats, opts, batch);
+        if (batch.length > 0) {
+          const transfer = batch.map((f) => f.buf);
+          worker.postMessage({ type: "sd-batch", files: batch }, transfer);
+        }
+        const reqId = nextReqId++;
+        const rc = await new Promise((resolve) => {
+          mountResolvers.set(reqId, resolve);
+          worker.postMessage({ type: "sd-mount-finish", reqId });
+        });
+        if (rc !== 0) {
+          throw new Error(`deluge_mount_sd failed with FRESULT=${rc}`);
+        }
+        return { ...stats, name: handle.name || "SD" };
+      }
+
+      async function mountLocalFolderWorker(opts) {
+        const handle = await window.showDirectoryPicker({ mode: "readwrite" });
+        return mountHandleInWorker(handle, opts);
+      }
+
+      async function isOpfsSdEmpty(sdHandle) {
+        for await (const [name] of sdHandle.entries()) {
+          if (shouldIgnoreSdName(name)) continue;
+          const upper = name.toUpperCase();
+          if (upper === "SYNTHS" || upper === "KITS") return false;
+        }
+        return true;
+      }
+
+      async function parseAndExtractZip(arrayBuf, onEntry) {
+        const view = new DataView(arrayBuf);
+        const bytes = new Uint8Array(arrayBuf);
+        const minEocd = Math.max(0, bytes.length - 65557);
+        let eocdOffset = -1;
+        for (let i = bytes.length - 22; i >= minEocd; i--) {
+          if (view.getUint32(i, true) === 0x06054b50) {
+            eocdOffset = i;
+            break;
+          }
+        }
+        if (eocdOffset < 0) throw new Error("Invalid starter ZIP (EOCD not found)");
+        const totalEntries = view.getUint16(eocdOffset + 10, true);
+        const cdOffset = view.getUint32(eocdOffset + 16, true);
+        const nameDecoder = new TextDecoder("utf-8");
+
+        const entries = [];
+        let p = cdOffset;
+        for (let i = 0; i < totalEntries; i++) {
+          if (view.getUint32(p, true) !== 0x02014b50) throw new Error("Invalid ZIP central directory");
+          const method = view.getUint16(p + 10, true);
+          const compSize = view.getUint32(p + 20, true);
+          const nameLen = view.getUint16(p + 28, true);
+          const extraLen = view.getUint16(p + 30, true);
+          const commentLen = view.getUint16(p + 32, true);
+          const localOffset = view.getUint32(p + 42, true);
+          const name = nameDecoder.decode(bytes.subarray(p + 46, p + 46 + nameLen));
+          p += 46 + nameLen + extraLen + commentLen;
+          if (!name || name.endsWith("/")) continue;
+          entries.push({ name, method, compSize, localOffset });
+        }
+
+        const hasDecomp = typeof DecompressionStream === "function";
+        for (let i = 0; i < entries.length; i++) {
+          if (cancelRequested) break;
+          const e = entries[i];
+          if (view.getUint32(e.localOffset, true) !== 0x04034b50) {
+            throw new Error(`Invalid ZIP local header for ${e.name}`);
+          }
+          const lNameLen = view.getUint16(e.localOffset + 26, true);
+          const lExtraLen = view.getUint16(e.localOffset + 28, true);
+          const dataStart = e.localOffset + 30 + lNameLen + lExtraLen;
+          const compData = bytes.subarray(dataStart, dataStart + e.compSize);
+          let fileData;
+          if (e.method === 0) {
+            fileData = compData;
+          } else if (e.method === 8) {
+            if (!hasDecomp) throw new Error("Browser lacks DecompressionStream for starter ZIP");
+            const ds = new DecompressionStream("deflate-raw");
+            const writer = ds.writable.getWriter();
+            const writePromise = writer.write(compData).then(() => writer.close());
+            const outBuf = await new Response(ds.readable).arrayBuffer();
+            await writePromise;
+            fileData = new Uint8Array(outBuf);
+          } else {
+            throw new Error(`Unsupported ZIP method ${e.method} for ${e.name}`);
+          }
+          await onEntry(e.name, fileData, i + 1, entries.length);
+        }
+      }
+
+      async function seedOpfsFromStarterZip(sdHandle) {
+        sdStatus.textContent = "SD: downloading starter pack…";
+        const resp = await fetch("./factory_starter.zip");
+        if (!resp.ok) throw new Error(`Starter pack download failed (HTTP ${resp.status})`);
+        const totalBytes = Number(resp.headers.get("content-length") || 0);
+        let zipBuf;
+        if (resp.body && resp.body.getReader) {
+          const reader = resp.body.getReader();
+          const chunks = [];
+          let received = 0;
+          while (true) {
+            if (cancelRequested) {
+              await reader.cancel();
+              throw Object.assign(new Error("Cancelled"), { name: "AbortError" });
+            }
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            received += value.byteLength;
+            const mb = (received / 1e6).toFixed(1);
+            sdStatus.textContent = totalBytes > 0
+              ? `SD: downloading starter pack ${mb} / ${(totalBytes / 1e6).toFixed(1)} MB…`
+              : `SD: downloading starter pack ${mb} MB…`;
+          }
+          const merged = new Uint8Array(received);
+          let off = 0;
+          for (const c of chunks) {
+            merged.set(c, off);
+            off += c.byteLength;
+          }
+          zipBuf = merged.buffer;
+        } else {
+          zipBuf = await resp.arrayBuffer();
+        }
+
+        const dirHandles = new Map([["", sdHandle]]);
+        async function getDir(parts) {
+          let key = "";
+          let cur = sdHandle;
+          for (const part of parts) {
+            key = key ? `${key}/${part}` : part;
+            let next = dirHandles.get(key);
+            if (!next) {
+              next = await cur.getDirectoryHandle(part, { create: true });
+              dirHandles.set(key, next);
+            }
+            cur = next;
+          }
+          return cur;
+        }
+
+        await parseAndExtractZip(zipBuf, async (entryName, data, idx, total) => {
+          const parts = entryName.replace(/\\/g, "/").split("/").filter(Boolean);
+          const fileName = parts.pop();
+          const dir = await getDir(parts);
+          const fh = await dir.getFileHandle(fileName, { create: true });
+          const w = await fh.createWritable();
+          await w.write(data);
+          await w.close();
+          if (idx === 1 || idx % 10 === 0 || idx === total) {
+            sdStatus.textContent = `SD: seeding OPFS ${idx} / ${total} files…`;
+          }
+        });
+      }
+
+      async function mountOPFSWorker(opts) {
+        cancelRequested = false;
+        const root = await navigator.storage.getDirectory();
+        const sdHandle = await root.getDirectoryHandle("deluge_sd", { create: true });
+        if (await isOpfsSdEmpty(sdHandle)) {
+          await seedOpfsFromStarterZip(sdHandle);
+        }
+        return mountHandleInWorker(sdHandle, opts);
+      }
+
+      // SHIFT latch support (so mouse users can do SHIFT+Pad or SHIFT+LOAD effortlessly)
+      let shiftLatched = false;
+      function setShiftState(on) {
+        shiftLatched = on;
+        shiftBtn.classList.toggle("shift-latched", on);
+        btnAction(152, on ? 1 : 0);
+      }
+      shiftBtn.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        setShiftState(!shiftLatched);
+      });
+
+      // All other hardware buttons (supports Space+click multi-button holds like LOAD+SYNTH/KIT)
+      const heldBtns = new Map();
+      document.querySelectorAll(".hw-btn").forEach((btn) => {
+        if (btn === shiftBtn) return;
+        const id = Number(btn.dataset.btn);
+        btn.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          btn.classList.add("held");
+          btnAction(id, 1);
+          if (spaceHeld) {
+            heldBtns.set(id, { id, btn });
+          }
+        });
+        const release = () => {
+          if (!btn.classList.contains("held")) return;
+          if (spaceHeld && heldBtns.has(id)) return;
+          btn.classList.remove("held");
+          btnAction(id, 0);
+        };
+        btn.addEventListener("pointerup", release);
+        btn.addEventListener("pointerleave", release);
+      });
+
+      // Pad Matrix clicks
+      for (let i = 0; i < padEls.length; i++) {
+        const el = padEls[i];
+        const x = Number(el.dataset.x);
+        const y = Number(el.dataset.y);
+        el.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          el.setPointerCapture(e.pointerId);
+          padAction(x, y, 100);
+          if (spaceHeld) {
+            const key = `${x},${y}`;
+            heldPads.set(key, { x, y, el });
+            el.classList.add("pad-held");
+          }
+        });
+        el.addEventListener("pointerup", () => {
+          if (spaceHeld && heldPads.has(`${x},${y}`)) return;
+          padAction(x, y, 0);
+        });
+      }
+
+      // Draggable / scrollable encoders
+      function bindEncoder(el, onDelta, clickBtnId) {
+        let dragging = false, lastX = 0, lastY = 0, moved = false;
+        el.addEventListener("wheel", (e) => {
+          if (!onDelta) return;
+          e.preventDefault();
+          const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : -e.deltaY;
+          if (delta !== 0) onDelta(delta > 0 ? 1 : -1);
+        }, { passive: false });
+        el.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          dragging = true;
+          lastX = e.clientX;
+          lastY = e.clientY;
+          moved = false;
+          el.setPointerCapture(e.pointerId);
+          if (spaceHeld && clickBtnId !== undefined) {
+            if (!heldBtns.has(clickBtnId)) {
+              el.classList.add("held");
+              btnAction(clickBtnId, 1);
+              heldBtns.set(clickBtnId, { id: clickBtnId, btn: el });
+            }
+            moved = true;
+          }
+        });
+        el.addEventListener("pointermove", (e) => {
+          if (!dragging) return;
+          e.preventDefault();
+          const dx = e.clientX - lastX;
+          const dy = lastY - e.clientY;
+          const d = Math.abs(dx) >= Math.abs(dy) ? dx : dy;
+          if (Math.abs(d) >= 6) {
+            moved = true;
+            if (onDelta) onDelta(d > 0 ? 1 : -1);
+            lastX = e.clientX;
+            lastY = e.clientY;
+          }
+        });
+        el.addEventListener("pointerup", () => {
+          if (dragging && !moved && clickBtnId !== undefined && !heldBtns.has(clickBtnId)) {
+            btnAction(clickBtnId, 1);
+            setTimeout(() => btnAction(clickBtnId, 0), 40);
+          }
+          dragging = false;
+        });
+        el.addEventListener("pointercancel", () => {
+          dragging = false;
+        });
+      }
+
+      bindEncoder(document.getElementById("knob0"), (d) => modEnc(0, d * 4), 162);
+      bindEncoder(document.getElementById("knob1"), (d) => modEnc(1, d * 4), 171);
+      bindEncoder(document.getElementById("selectEnc"), (d) => selEnc(d), 175);
+      bindEncoder(document.getElementById("xEnc"), (d) => encRot(0, d), 153);
+      bindEncoder(document.getElementById("yEnc"), (d) => encRot(1, d), 144);
+      bindEncoder(document.getElementById("tempoEnc"), (d) => encRot(2, d), 157);
+
+      // Hold C4 button + keyboard synth + keyboard Shift
+      noteBtn.addEventListener("pointerdown", (e) => { e.preventDefault(); noteOn(60, 100); });
+      noteBtn.addEventListener("pointerup", () => noteOff(60));
+      noteBtn.addEventListener("pointerleave", () => noteOff(60));
+
+      const KEY_NOTES = { z: 60, s: 61, x: 62, d: 63, c: 64, v: 65, g: 66, b: 67, h: 68, n: 69, j: 70, m: 71 };
+      const heldKeys = new Set();
+      let spaceHeld = false;
+      const heldPads = new Map();
+      function releaseHeldPads() {
+        for (const { x, y, el } of heldPads.values()) {
+          padAction(x, y, 0);
+          el.classList.remove("pad-held");
+        }
+        heldPads.clear();
+        for (const { id, btn } of heldBtns.values()) {
+          btn.classList.remove("held");
+          btnAction(id, 0);
+        }
+        heldBtns.clear();
+      }
+      window.addEventListener("blur", () => {
+        if (spaceHeld) {
+          spaceHeld = false;
+          releaseHeldPads();
+        }
+      });
+      window.addEventListener("keydown", (e) => {
+        if (e.code === "Space" && document.activeElement?.tagName !== "INPUT") {
+          e.preventDefault();
+          if (!e.repeat) spaceHeld = true;
+          return;
+        }
+        if (e.key === "Shift" && !e.repeat) { btnAction(152, 1); shiftBtn.classList.add("held"); return; }
+        if (e.repeat) return;
+        const note = KEY_NOTES[e.key.toLowerCase()];
+        if (note !== undefined && !heldKeys.has(note)) {
+          heldKeys.add(note);
+          noteOn(note, 100);
+        }
+      });
+      window.addEventListener("keyup", (e) => {
+        if (e.code === "Space") { spaceHeld = false; releaseHeldPads(); return; }
+        if (e.key === "Shift") { shiftBtn.classList.remove("held"); if (!shiftLatched) btnAction(152, 0); return; }
+        const note = KEY_NOTES[e.key.toLowerCase()];
+        if (note !== undefined) {
+          heldKeys.delete(note);
+          noteOff(note);
+        }
+      });
+
+      // Safe async SD mount / OPFS / Sync
+      async function runMount(fn) {
+        mountSdBtn.disabled = true;
+        mountOpfsBtn.disabled = true;
+        cancelSdBtn.hidden = false;
+        const opts = getSdOpts((s) => {
+          sdStatus.textContent = `SD: ${s.files} loaded, ${s.skipped} skipped (${(s.bytes / 1024).toFixed(0)} KB)…`;
+        });
+        try {
+          sdStatus.textContent = "SD: scanning…";
+          const s = await fn(opts);
+          const skippedBytes = s.skippedBytes || 0;
+          const skippedMB = (skippedBytes / (1024 * 1024)).toFixed(1);
+          const skipBytesNote = skippedBytes > 0 ? ` (${skippedMB} MB)` : "";
+          const skipNote = s.skipped > 0 ? `, ${s.skipped} skipped${skipBytesNote}` : "";
+          const errNote = s.errors > 0 ? `, ${s.errors} errors` : "";
+          sdStatus.textContent = `SD: ${s.name} (${s.files} files, ${(s.bytes / 1024).toFixed(1)} KB${skipNote}${errNote})`;
+          syncSdBtn.disabled = false;
+        } catch (err) {
+          if (err.name === "AbortError") {
+            sdStatus.textContent = "SD: cancelled";
+          } else {
+            sdStatus.textContent = `SD error: ${err.message}`;
+          }
+        } finally {
+          cancelSdBtn.hidden = true;
+          mountSdBtn.disabled = !window.DelugeSD.hasDirectoryPicker();
+          mountOpfsBtn.disabled = !window.DelugeSD.hasOPFS();
+        }
+      }
+
+      mountSdBtn.addEventListener("click", () => runMount((opts) => mountLocalFolderWorker(opts)));
+      mountOpfsBtn.addEventListener("click", () => runMount((opts) => mountOPFSWorker(opts)));
+      cancelSdBtn.addEventListener("click", () => { cancelRequested = true; });
+      syncSdBtn.addEventListener("click", async () => {
+        if (!activeSdHandle) return;
+        try {
+          sdStatus.textContent = "SD: syncing…";
+          const reqId = nextReqId++;
+          const files = await new Promise((resolve) => {
+            mountResolvers.set(reqId, resolve);
+            worker.postMessage({ type: "sd-export", reqId });
+          });
+          let bytes = 0;
+          for (const f of files) {
+            const parts = f.path.split("/").filter(Boolean);
+            let cur = activeSdHandle;
+            for (let i = 0; i < parts.length - 1; i++) {
+              cur = await cur.getDirectoryHandle(parts[i], { create: true });
+            }
+            const fh = await cur.getFileHandle(parts[parts.length - 1], { create: true });
+            const w = await fh.createWritable();
+            await w.write(f.data);
+            await w.close();
+            bytes += f.data.byteLength;
+          }
+          sdStatus.textContent = `SD synced: ${files.length} files (${(bytes / 1024).toFixed(1)} KB)`;
+        } catch (err) {
+          sdStatus.textContent = `Sync error: ${err.message}`;
+        }
+      });
+
+      // WebAudio (44.1 kHz stereo, rendered inside deluge_worker.js)
+      let audioCtx = null;
+      let workletNode = null;
+      const workletSource = `
+        class DelugeRingProcessor extends AudioWorkletProcessor {
+          constructor() {
+            super();
+            this.queue = [];
+            this.offset = 0;
+            this.buffered = 0;
+            this.lowWater = 1536;
+            this.chunkFrames = 512;
+            this.pullPending = false;
+            this.port.onmessage = (e) => {
+              const d = e.data;
+              if (d && d.l && d.r) {
+                this.queue.push(d);
+                this.buffered += d.l.length;
+                this.pullPending = false;
+              }
+            };
+          }
+          process(_inputs, outputs) {
+            const out = outputs[0];
+            if (!out || out.length < 2) return true;
+            const outL = out[0];
+            const outR = out[1];
+            const needed = outL.length;
+            let written = 0;
+            while (written < needed && this.queue.length > 0) {
+              const head = this.queue[0];
+              const avail = head.l.length - this.offset;
+              const copy = Math.min(avail, needed - written);
+              outL.set(head.l.subarray(this.offset, this.offset + copy), written);
+              outR.set(head.r.subarray(this.offset, this.offset + copy), written);
+              this.offset += copy;
+              this.buffered -= copy;
+              written += copy;
+              if (this.offset >= head.l.length) {
+                this.queue.shift();
+                this.offset = 0;
+              }
+            }
+            if (written < needed) {
+              outL.fill(0, written);
+              outR.fill(0, written);
+            }
+            if (this.buffered < this.lowWater && !this.pullPending) {
+              this.pullPending = true;
+              this.port.postMessage({ pull: this.chunkFrames });
+            }
+            return true;
+          }
+        }
+        registerProcessor("deluge-ring-processor", DelugeRingProcessor);
+      `;
+
+      audioBtn.addEventListener("click", async () => {
+        if (audioCtx) return;
+        audioCtx = new AudioContext({ sampleRate: 44100 });
+        const blobUrl = URL.createObjectURL(new Blob([workletSource], { type: "application/javascript" }));
+        try {
+          await audioCtx.audioWorklet.addModule(blobUrl);
+          workletNode = new AudioWorkletNode(audioCtx, "deluge-ring-processor", {
+            numberOfInputs: 0,
+            numberOfOutputs: 1,
+            outputChannelCount: [2],
+          });
+          workletNode.port.onmessage = (e) => {
+            if (e.data && e.data.pull) {
+              worker.postMessage({ type: "audio-pull", frames: e.data.pull });
+            }
+          };
+          worker.postMessage({ type: "audio-start", prime: 3, frames: 512 });
+          workletNode.connect(audioCtx.destination);
+          audioBtn.textContent = "Audio Running";
+          audioBtn.disabled = true;
+        } finally {
+          URL.revokeObjectURL(blobUrl);
+        }
+      });
+
+      // Dirty-diffed UI updates pushed from deluge_worker.js
+      const prevRgb = new Uint8Array(18 * 8 * 3);
+      const prevSeg = new Uint8Array(4);
+      const prevGold = new Uint8Array(8);
+      let firstUi = true;
+      let lastMeterL = -1;
+      let lastMeterR = -1;
+
+      function applyUi(m) {
+        if (m.pads) {
+          const rgb = m.pads;
+          for (let i = 0; i < 18 * 8; i++) {
+            const idx = i * 3;
+            const r = rgb[idx], g = rgb[idx + 1], b = rgb[idx + 2];
+            if (firstUi || r !== prevRgb[idx] || g !== prevRgb[idx + 1] || b !== prevRgb[idx + 2]) {
+              prevRgb[idx] = r; prevRgb[idx + 1] = g; prevRgb[idx + 2] = b;
+              const el = padEls[i];
+              if (r | g | b) {
+                el.style.background = `rgb(${r},${g},${b})`;
+                el.style.boxShadow = `0 0 8px rgba(${r},${g},${b},0.65), inset 0 -2px 4px rgba(0,0,0,0.25)`;
+              } else {
+                el.style.background = "#232730";
+                el.style.boxShadow = "inset 0 -2px 4px rgba(0,0,0,0.55)";
+              }
+            }
+          }
+        }
+        if (m.seg) {
+          for (let i = 0; i < 4; i++) {
+            const byte = m.seg[i];
+            if (firstUi || byte !== prevSeg[i]) {
+              prevSeg[i] = byte;
+              for (const [mask, p] of segEls[i].paths) {
+                p.setAttribute("fill", (byte & mask) ? "#ff3b30" : "#2e1313");
+              }
+              segEls[i].dot.setAttribute("fill", (byte & 0x80) ? "#ff3b30" : "#2e1313");
+            }
+          }
+        }
+        if (m.segText !== undefined) {
+          telemetryEl.textContent = `7seg: "${m.segText}"`;
+        }
+        if (m.gold) {
+          for (let k = 0; k < 2; k++) {
+            for (let i = 0; i < 4; i++) {
+              const idx = k * 4 + i;
+              const v = m.gold[idx];
+              if (firstUi || v !== prevGold[idx]) {
+                prevGold[idx] = v;
+                const el = knobLedEls[k][i];
+                if (v > 0) {
+                  const a = Math.max(0.2, v / 255);
+                  el.style.background = `rgba(255, 200, 60, ${a.toFixed(2)})`;
+                  el.style.boxShadow = `0 0 6px rgba(255, 190, 40, ${a.toFixed(2)})`;
+                } else {
+                  el.style.background = "#272216";
+                  el.style.boxShadow = "none";
+                }
+              }
+            }
+          }
+        }
+        if (m.leds) {
+          for (let i = 0; i < ledBtns.length; i++) {
+            const on = m.leds[i] ? 1 : 0;
+            if (firstUi || on !== ledBtns[i].prev) {
+              ledBtns[i].prev = on;
+              ledBtns[i].el.classList.toggle("led-on", on === 1);
+            }
+          }
+        }
+        if (m.depth !== undefined) {
+          menuDepthEl.textContent = `depth: ${m.depth}`;
+        }
+        if (m.timerMs !== undefined) {
+          timerReadoutEl.textContent = `${m.timerMs} ms`;
+        }
+        if (m.peakL !== undefined && audioCtx) {
+          const ml = Math.min(100, Math.round(m.peakL * 1000) / 10);
+          const mr = Math.min(100, Math.round(m.peakR * 1000) / 10);
+          if (ml !== lastMeterL) { lastMeterL = ml; meterL.style.width = `${ml.toFixed(1)}%`; }
+          if (mr !== lastMeterR) { lastMeterR = mr; meterR.style.width = `${mr.toFixed(1)}%`; }
+        }
+        firstUi = false;
+      }
+
+      worker.onmessage = (e) => {
+        const m = e.data;
+        if (!m || !m.type) return;
+        switch (m.type) {
+          case "ready":
+            statusEl.textContent = "Deluge WASM Ready (sync SD)";
+            audioBtn.disabled = false;
+            noteBtn.disabled = false;
+            mountSdBtn.disabled = !window.DelugeSD.hasDirectoryPicker();
+            mountOpfsBtn.disabled = !window.DelugeSD.hasOPFS();
+            break;
+          case "error":
+            statusEl.textContent = `WASM error: ${m.message}`;
+            statusEl.style.color = "#ff6b6b";
+            break;
+          case "sync-io":
+            handleSyncIo();
+            break;
+          case "ui":
+            applyUi(m);
+            break;
+          case "audio-primed":
+            if (workletNode) {
+              for (const pkt of m.chunks) {
+                workletNode.port.postMessage(pkt, [pkt.l.buffer, pkt.r.buffer]);
+              }
+            }
+            break;
+          case "audio-chunk":
+            if (workletNode) {
+              workletNode.port.postMessage({ l: m.l, r: m.r }, [m.l.buffer, m.r.buffer]);
+            }
+            break;
+          case "sd-mount-done": {
+            const resolve = mountResolvers.get(m.reqId);
+            if (resolve) {
+              mountResolvers.delete(m.reqId);
+              resolve(m.rc);
+            }
+            break;
+          }
+          case "sd-export-data": {
+            const resolve = mountResolvers.get(m.reqId);
+            if (resolve) {
+              mountResolvers.delete(m.reqId);
+              resolve(m.files);
+            }
+            break;
+          }
+        }
+      };
+
+      worker.postMessage({ type: "init", sab, ledIds });
+    })();
+  </script>
+</body>
+</html>
