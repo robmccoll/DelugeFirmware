@@ -27,7 +27,7 @@ namespace {
 /// characteristic Korg-35 even + odd harmonics without DC runaway.
 [[gnu::always_inline]] inline q31_t ms20DiodeClip(q31_t x) {
 	q31_t asym = (x > 0) ? (x + (x >> 3)) : x;
-	return lshiftAndSaturate<2>(getTanHUnknown(asym, 2));
+	return lshiftAndSaturate<2>(getTanHUnknown(asym >> 2, 2));
 }
 
 } // namespace
@@ -82,7 +82,7 @@ q31_t MS20Filter::setConfig(q31_t frequency, q31_t resonance, FilterMode mode, q
 	state.fb = fb;
 
 	// Compensate for inputScale (0.5x -> 1.0x) with gentle output saturation
-	return lshiftAndSaturate<2>(getTanHUnknown(lshiftAndSaturate<1>(out), 2));
+	return lshiftAndSaturate<2>(getTanHUnknown(out >> 1, 2));
 }
 
 [[gnu::always_inline]] inline q31_t MS20Filter::stepHPF(q31_t input, MS20State& state) {
@@ -117,7 +117,7 @@ q31_t MS20Filter::setConfig(q31_t frequency, q31_t resonance, FilterMode mode, q
 	state.s2 = s2;
 	state.fb = fb;
 
-	return lshiftAndSaturate<2>(getTanHUnknown(lshiftAndSaturate<1>(out), 2));
+	return lshiftAndSaturate<2>(getTanHUnknown(out >> 1, 2));
 }
 
 [[gnu::hot]] void MS20Filter::doFilter(q31_t* startSample, q31_t* endSample, int32_t sampleIncrement) {
