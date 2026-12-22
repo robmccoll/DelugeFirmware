@@ -272,11 +272,20 @@ inline void processFreeze(int32_t* interleavedLR, int32_t numFrames, FreezeState
 			padL = st.toneLpL;
 			padR = st.toneLpR;
 		}
-		else if (!st.capturing && !st.frozen && ringL && ringR && ringSize > 0) {
-			// Keep fallback ring warm while unlatched
-			ringL[st.fbWrite] = inL;
-			ringR[st.fbWrite] = inR;
-			st.fbWrite = (st.fbWrite + 1) % ringSize;
+		else if (!st.capturing && !st.frozen) {
+			if (st.wetMix > 0.0005f) {
+				// Smoothly fade the last filtered drone output without reading a released pool
+				st.toneLpL *= 0.998f;
+				st.toneLpR *= 0.998f;
+				padL = st.toneLpL;
+				padR = st.toneLpR;
+			}
+			if (ringL && ringR && ringSize > 0) {
+				// Keep fallback ring warm while unlatched
+				ringL[st.fbWrite] = inL;
+				ringR[st.fbWrite] = inR;
+				st.fbWrite = (st.fbWrite + 1) % ringSize;
+			}
 		}
 
 		const float targetWet = (st.frozen) ? wetTarget : 0.0f;
