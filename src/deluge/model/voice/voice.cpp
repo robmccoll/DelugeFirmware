@@ -1203,7 +1203,7 @@ skipAutoRelease: {}
 					else {
 						lfsrState = static_cast<uint16_t>((lfsrState >> 1) | (bit << 14));
 					}
-					lfsrCurrentSample = (lfsrState & 1u) ? 2147483000 : -2147483000;
+					lfsrCurrentSample = (lfsrState & 1u) ? 1239849000 : -1239849000;
 				}
 				*thisSample = multiply_32x32_rshift32(lfsrCurrentSample, noiseAmplitude);
 				thisSample++;
