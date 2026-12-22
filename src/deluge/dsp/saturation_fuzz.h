@@ -6,7 +6,7 @@
  *   2: XOVER_DRIVE - Sub-clean crossover (clean lows, driven/folded mids & highs)
  *   3: DEADZONE    - Class-B broken-amp zero-crossing deadzone distortion
  *   4: TUBE_SAG    - Asymmetric even-harmonic tube clipping with dynamic bias sag
- * Zero heap/SDRAM allocation; 20 bytes of state per slot.
+ * Zero heap/SDRAM allocation; 28 bytes of state per slot.
  */
 #pragma once
 
@@ -32,6 +32,8 @@ struct SatFuzzState {
 	float lpR{0.0f};
 	float stateL{0.0f};
 	float stateR{0.0f};
+	float dcL{0.0f};
+	float dcR{0.0f};
 	float env{0.0f};
 };
 
@@ -54,17 +56,17 @@ inline float processSample(float x, Mode mode, float drive, float param, float& 
 	case Mode::OCTAFUZZ: {
 		// Full-wave rectifier blend + starved-voltage bias choke gate
 		const float rect = std::abs(x) * 2.0f - std::abs(x) * 0.35f;
-		// DC-block-like centering via slow high-pass state
+		// Pre-shaper DC centering via slow high-pass state
 		st += 0.02f * (rect - st);
 		const float oct = rect - st;
 		const float mixed = x * (1.0f - 0.55f * param) + oct * (0.45f + 0.55f * param);
-		const float thresh = param * 0.14f;
+		const float thresh = param * 0.08f;
 		const float gated = (std::abs(x) < thresh) ? (mixed * (std::abs(x) / std::max(thresh, 1e-4f))) : mixed;
 		return std::tanh(gated * drive * 1.4f);
 	}
 	case Mode::SLEW_DRIVE: {
-		// Op-amp slew-rate limiter (dx/dt clamp) + soft saturation
-		const float maxStep = 0.025f + (1.0f - param) * 0.45f;
+		// Op-amp slew-rate limiter (exponential dx/dt curve so full knob is active on bass/mids) + soft saturation
+		const float maxStep = 0.50f * std::pow(0.015f, param);
 		const float driven = std::tanh(x * drive);
 		const float delta = driven - st;
 		st += std::clamp(delta, -maxStep, maxStep);
@@ -81,14 +83,14 @@ inline float processSample(float x, Mode mode, float drive, float param, float& 
 		return low + drivenHigh;
 	}
 	case Mode::DEADZONE: {
-		// Class-B crossover notch distortion (flattens around zero-crossing)
-		const float dz = 0.01f + param * 0.28f;
+		// Class-B crossover notch distortion (scaled so normal synth levels stay active across full range)
+		const float dz = 0.005f + param * 0.11f;
 		const float ax = std::abs(x);
 		float y = 0.0f;
 		if (ax > dz) {
 			y = (x > 0.0f) ? (ax - dz) : -(ax - dz);
 		}
-		return std::tanh(y * drive * (1.0f + dz * 1.5f));
+		return std::tanh(y * drive * (1.0f + dz * 2.5f));
 	}
 	case Mode::TUBE_SAG:
 	default: {
@@ -97,7 +99,6 @@ inline float processSample(float x, Mode mode, float drive, float param, float& 
 		const float sagGain = drive / (1.0f + param * env * 1.8f);
 		const float v = x * sagGain + bias;
 		const float sat = (v >= 0.0f) ? std::tanh(v) : (std::tanh(v * 0.78f) * 1.10f);
-		// Remove steady bias offset so quiet passages stay centered
 		const float center = std::tanh(bias);
 		return sat - center;
 	}
@@ -119,13 +120,18 @@ inline void processStereo(int32_t* interleavedLR, int32_t numFrames, SatFuzzStat
 	const float rate = std::isfinite(rateNorm) ? std::clamp(rateNorm, 0.0f, 1.0f) : 1.0f;
 
 	const float drive = 1.0f + depth * 11.0f;
+	// Makeup compensation keeps perceived loudness balanced across the drive sweep
+	const float outComp = 1.0f / (1.0f + depth * 1.15f);
 	const float wet = std::clamp(0.15f + depth * 0.85f, 0.0f, 1.0f);
 	const float toneAlpha = std::clamp(0.08f + rate * 0.92f, 0.08f, 1.0f);
+	constexpr float kDcAlpha = 0.004f; // ~28 Hz high-pass DC blocker @ 44.1 kHz
 
 	float lpL = st.lpL;
 	float lpR = st.lpR;
 	float sL = st.stateL;
 	float sR = st.stateR;
+	float dcL = st.dcL;
+	float dcR = st.dcR;
 	float env = st.env;
 
 	for (int32_t i = 0; i < numFrames; i++) {
@@ -136,8 +142,14 @@ inline void processStereo(int32_t* interleavedLR, int32_t numFrames, SatFuzzStat
 		const float envCoeff = (peak > env) ? 0.015f : 0.0005f;
 		env += envCoeff * (peak - env);
 
-		const float wL = processSample(dryL, mode, drive, param, sL, env);
-		const float wR = processSample(dryR, mode, drive, param, sR, env);
+		float wL = processSample(dryL, mode, drive, param, sL, env);
+		float wR = processSample(dryR, mode, drive, param, sR, env);
+
+		// Post-shaper DC blocker removes rectification / asymmetric tube offset
+		dcL += kDcAlpha * (wL - dcL);
+		dcR += kDcAlpha * (wR - dcR);
+		wL = (wL - dcL) * outComp;
+		wR = (wR - dcR) * outComp;
 
 		lpL += toneAlpha * (wL - lpL);
 		lpR += toneAlpha * (wR - lpR);
@@ -153,6 +165,8 @@ inline void processStereo(int32_t* interleavedLR, int32_t numFrames, SatFuzzStat
 	st.lpR = clampFinite(lpR, -2.0f, 2.0f);
 	st.stateL = clampFinite(sL, -2.0f, 2.0f);
 	st.stateR = clampFinite(sR, -2.0f, 2.0f);
+	st.dcL = clampFinite(dcL, -2.0f, 2.0f);
+	st.dcR = clampFinite(dcR, -2.0f, 2.0f);
 	st.env = clampFinite(env, 0.0f, 2.0f);
 }
 
