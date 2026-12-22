@@ -68,7 +68,7 @@ q31_t CombFilter::setConfig(q31_t frequency, q31_t resonance, FilterMode /*mode*
 	q31_t fb = multiply_32x32_rshift32(damped, feedback) << 1;
 
 	// Scale input slightly for headroom and soft-clip sum before writing to delay line
-	q31_t sum = lshiftAndSaturate<2>(getTanHUnknown((input >> 1) + fb, 2));
+	q31_t sum = lshiftAndSaturate<2>(getTanHUnknown(((input >> 1) + fb) >> 2, 2));
 	buf[ch][wPos] = static_cast<int16_t>(sum >> 16);
 
 	return sum;
