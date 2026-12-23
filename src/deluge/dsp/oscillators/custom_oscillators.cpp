@@ -85,6 +85,7 @@ void KarplusState::excite(uint8_t velocity, uint32_t seed) {
 	uint32_t rng = seed ? seed : 0xCAFEBABEu;
 	int32_t velScale = 8192 + (static_cast<int32_t>(velocity) * 180); // up to ~31232
 	int32_t prev = 0;
+	int32_t dcLp = 0;
 
 	// Pick-position comb notch (4..7 samples) + subtle initial pluck snap (tiny 16-byte ring)
 	uint16_t pickOffset = 4u + static_cast<uint16_t>((rng >> 4) & 3u);
@@ -109,6 +110,9 @@ void KarplusState::excite(uint8_t velocity, uint32_t seed) {
 			// Subtle initial plectrum/finger snap over the first ~1 ms
 			sample += (sample * static_cast<int32_t>(48u - i)) >> 6;
 		}
+		// Center excitation burst to prevent residual DC on short high-register delay lines
+		dcLp += (sample - dcLp) >> 3;
+		sample -= dcLp;
 		int32_t scaled = (sample * velScale) >> 15;
 		delayLine[i] = static_cast<int16_t>(std::clamp<int32_t>(scaled, -32767, 32767));
 	}
@@ -500,6 +504,17 @@ void renderWavefolder(uint32_t* startPhase, int32_t amplitude, int32_t* bufferSt
 	int32_t driveQ12 = static_cast<int32_t>((drive * 0.25f) * 4096.0f);
 	int32_t biasPhase = static_cast<int32_t>(symBias * 1073741824.0f);
 
+	// Compute exact cycle DC offset (16-point average over 1 sine cycle) so non-zero symmetry stays centered
+	int64_t dcSum = 0;
+	if (biasPhase != 0) {
+		for (uint32_t k = 0; k < 16u; ++k) {
+			int32_t coreK = lookupSineQ31(k << 28) >> 12;
+			uint32_t fPhaseK = static_cast<uint32_t>(static_cast<int64_t>(coreK) * driveQ12) + static_cast<uint32_t>(biasPhase);
+			dcSum += lookupSineQ31(fPhaseK);
+		}
+	}
+	int32_t dcOffset = static_cast<int32_t>(dcSum >> 4);
+
 	uint32_t phase = *startPhase - phaseIncrement * static_cast<uint32_t>(numSamples);
 	int32_t ampNow = amplitude << 1;
 	int32_t ampInc = amplitudeIncrement << 1;
@@ -508,8 +523,8 @@ void renderWavefolder(uint32_t* startPhase, int32_t amplitude, int32_t* bufferSt
 	for (int32_t i = 0; i < numSamples; ++i) {
 		int32_t core = lookupSineQ31(phase) >> 12; // [-524288, +524287]
 		uint32_t foldedPhase = static_cast<uint32_t>(static_cast<int64_t>(core) * driveQ12) + static_cast<uint32_t>(biasPhase);
-		// Subtract DC offset of sin(biasPhase) so quiet notes stay centered
-		int32_t folded = lookupSineQ31(foldedPhase);
+		int64_t centered = static_cast<int64_t>(lookupSineQ31(foldedPhase)) - static_cast<int64_t>(dcOffset);
+		int32_t folded = static_cast<int32_t>(std::clamp<int64_t>(centered, -2147483647LL, 2147483647LL));
 		writeOscSample(folded, dst++, applyAmplitude, ampNow, ampInc);
 		phase += phaseIncrement;
 	}
