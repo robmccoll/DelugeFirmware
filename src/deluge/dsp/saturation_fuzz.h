@@ -84,22 +84,22 @@ inline float processSample(float x, Mode mode, float drive, float param, float& 
 	}
 	case Mode::DEADZONE: {
 		// Class-B crossover notch distortion (scaled so normal synth levels stay active across full range)
-		const float dz = 0.005f + param * 0.11f;
+		const float dz = 0.015f + param * 0.16f;
 		const float ax = std::abs(x);
 		float y = 0.0f;
 		if (ax > dz) {
 			y = (x > 0.0f) ? (ax - dz) : -(ax - dz);
 		}
-		return std::tanh(y * drive * (1.0f + dz * 2.5f));
+		return std::tanh(y * drive * (1.25f + dz * 3.5f));
 	}
 	case Mode::TUBE_SAG:
 	default: {
 		// Asymmetric tube saturation with dynamic envelope bias sag
-		const float bias = param * 0.45f * (0.25f + env * 1.5f);
-		const float sagGain = drive / (1.0f + param * env * 1.8f);
+		const float bias = param * 0.72f * (0.35f + env * 1.6f);
+		const float sagGain = drive / (1.0f + param * env * 2.4f);
 		const float v = x * sagGain + bias;
-		const float sat = (v >= 0.0f) ? std::tanh(v) : (std::tanh(v * 0.78f) * 1.10f);
-		const float center = std::tanh(bias);
+		const float sat = (v >= 0.0f) ? std::tanh(v * 1.15f) : (std::tanh(v * 0.62f) * 1.12f);
+		const float center = std::tanh(bias * 1.15f);
 		return sat - center;
 	}
 	}

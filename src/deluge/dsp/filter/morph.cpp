@@ -75,6 +75,12 @@ q31_t MorphFilter::setConfig(q31_t freq, q31_t res, FilterMode /*mode*/, q31_t m
 		outGain = lpHpGain + (multiply_32x32_rshift32(notchGain - lpHpGain, t) << 1);
 	}
 
+	if (!configured) {
+		inCur = in;
+		outGainCur = outGain;
+		configured = true;
+	}
+
 	return filterGain;
 }
 
@@ -82,7 +88,9 @@ q31_t MorphFilter::setConfig(q31_t freq, q31_t res, FilterMode /*mode*/, q31_t m
 	q31_t low = state.low;
 	q31_t band = state.band;
 
-	input = multiply_32x32_rshift32(in, input);
+	inCur += (in - inCur) >> 6;
+	outGainCur += (outGain - outGainCur) >> 6;
+	input = multiply_32x32_rshift32(inCur, input);
 
 	low = low + 2 * multiply_32x32_rshift32(band, fc);
 	q31_t high = input - low - 2 * multiply_32x32_rshift32(band, q);
@@ -106,7 +114,7 @@ q31_t MorphFilter::setConfig(q31_t freq, q31_t res, FilterMode /*mode*/, q31_t m
 	result = multiply_accumulate_32x32_rshift32_rounded(result, highi, c_high);
 
 	band = getTanHUnknown(band, 3);
-	result = 3 * (multiply_32x32_rshift32_rounded(result, outGain) << 2);
+	result = 3 * (multiply_32x32_rshift32_rounded(result, outGainCur) << 2);
 
 	state.low = low;
 	state.band = band;
