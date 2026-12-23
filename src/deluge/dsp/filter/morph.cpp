@@ -27,7 +27,12 @@ q31_t MorphFilter::setConfig(q31_t freq, q31_t res, FilterMode /*mode*/, q31_t m
 
 	q31_t resClamped = std::clamp<q31_t>(res, 0, ONE_Q31 >> 2);
 	q = ONE_Q31 - (resClamped << 2);
-	in = (q >> 1) + (ONE_Q31 >> 1);
+	uint32_t targetIn15 = static_cast<uint32_t>(((q >> 1) + (ONE_Q31 >> 1)) >> 16) & 0x7FFFU;
+	uint32_t curIn15 = (static_cast<uint32_t>(in) >> 16) & 0x7FFFU;
+	if (curIn15 == 0) {
+		curIn15 = targetIn15; // snap on first setConfig (after default init / resetFilter)
+	}
+	in = static_cast<q31_t>((curIn15 << 16) | targetIn15);
 	q = multiply_32x32_rshift32_rounded(q, q) << 1;
 
 	// Normalized resonance [0 .. ONE_Q31] for loudness compensation
@@ -75,12 +80,6 @@ q31_t MorphFilter::setConfig(q31_t freq, q31_t res, FilterMode /*mode*/, q31_t m
 		outGain = lpHpGain + (multiply_32x32_rshift32(notchGain - lpHpGain, t) << 1);
 	}
 
-	if (!configured) {
-		inCur = in;
-		outGainCur = outGain;
-		configured = true;
-	}
-
 	return filterGain;
 }
 
@@ -88,9 +87,17 @@ q31_t MorphFilter::setConfig(q31_t freq, q31_t res, FilterMode /*mode*/, q31_t m
 	q31_t low = state.low;
 	q31_t band = state.band;
 
-	inCur += (in - inCur) >> 6;
-	outGainCur += (outGain - outGainCur) >> 6;
-	input = multiply_32x32_rshift32(inCur, input);
+	int32_t curIn15 = (static_cast<uint32_t>(in) >> 16) & 0x7FFFU;
+	int32_t targetIn15 = static_cast<int32_t>(static_cast<uint32_t>(in) & 0x7FFFU);
+	int32_t dIn = targetIn15 - curIn15;
+	if (dIn > 63 || dIn < -63) {
+		curIn15 += dIn >> 6;
+	}
+	else if (dIn != 0) {
+		curIn15 += (dIn > 0) ? 1 : -1;
+	}
+	in = static_cast<q31_t>((static_cast<uint32_t>(curIn15) << 16) | static_cast<uint32_t>(targetIn15));
+	input = multiply_32x32_rshift32(curIn15 << 16, input);
 
 	low = low + 2 * multiply_32x32_rshift32(band, fc);
 	q31_t high = input - low - 2 * multiply_32x32_rshift32(band, q);
@@ -114,7 +121,7 @@ q31_t MorphFilter::setConfig(q31_t freq, q31_t res, FilterMode /*mode*/, q31_t m
 	result = multiply_accumulate_32x32_rshift32_rounded(result, highi, c_high);
 
 	band = getTanHUnknown(band, 3);
-	result = 3 * (multiply_32x32_rshift32_rounded(result, outGainCur) << 2);
+	result = 3 * (multiply_32x32_rshift32_rounded(result, outGain) << 2);
 
 	state.low = low;
 	state.band = band;
