@@ -66,7 +66,7 @@ inline float processSample(float x, Mode mode, float drive, float param, float& 
 	}
 	case Mode::SLEW_DRIVE: {
 		// Op-amp slew-rate limiter (exponential dx/dt curve so full knob is active on bass/mids) + soft saturation
-		const float maxStep = 0.50f * std::pow(0.008f, param);
+		const float maxStep = 0.50f * std::pow(0.045f, param);
 		const float driven = std::tanh(x * drive);
 		const float delta = driven - st;
 		st += std::clamp(delta, -maxStep, maxStep);
@@ -151,8 +151,10 @@ inline void processStereo(int32_t* interleavedLR, int32_t numFrames, SatFuzzStat
 		wL = (wL - dcL) * outComp;
 		wR = (wR - dcR) * outComp;
 
-		lpL += toneAlpha * (wL - lpL);
-		lpR += toneAlpha * (wR - lpR);
+		// Cap abrupt mode-switch/rectifier discontinuities without adding state bytes
+		constexpr float kMaxOutStep = 0.45f;
+		lpL += std::clamp(toneAlpha * (wL - lpL), -kMaxOutStep, kMaxOutStep);
+		lpR += std::clamp(toneAlpha * (wR - lpR), -kMaxOutStep, kMaxOutStep);
 
 		const float outL = clampFinite(dryL * (1.0f - wet) + lpL * wet);
 		const float outR = clampFinite(dryR * (1.0f - wet) + lpR * wet);
