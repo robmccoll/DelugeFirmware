@@ -218,10 +218,15 @@ struct InspectOverlayState {
 // Serialize a single bus's config as compact XML attribute string (returns bytes written)
 inline int serializeBusXml(char* out, std::size_t outSize, int32_t busIdx, const BusState& st, const BusFXParams& fx) {
 	if (!out || outSize == 0 || busIdx < 0 || busIdx >= kNumSendBuses) return 0;
+	auto cleanFwd = [&](int32_t j) -> float {
+		if (j <= busIdx || !std::isfinite(st.forwardSend[j])) return 0.0f;
+		return std::clamp(st.forwardSend[j], 0.0f, 1.0f);
+	};
 	return snprintf(
 	    out, outSize,
 	    "<sendBus index=\"%d\" fx=\"%s\" vol=\"%.4f\" pan=\"%.4f\" muted=\"%d\" soloed=\"%d\" "
-	    "rate=\"%.4f\" depth=\"%.4f\" offset=\"%.4f\" feedback=\"%.4f\" />",
+	    "rate=\"%.4f\" depth=\"%.4f\" offset=\"%.4f\" feedback=\"%.4f\" "
+	    "fwd0=\"%.4f\" fwd1=\"%.4f\" fwd2=\"%.4f\" fwd3=\"%.4f\" />",
 	    static_cast<int>(busIdx), busFXKindToString(fx.kind),
 	    std::clamp(std::isfinite(st.returnVolume) ? st.returnVolume : 1.0f, 0.0f, 1.0f),
 	    std::clamp(std::isfinite(st.returnPan) ? st.returnPan : 0.0f, -1.0f, 1.0f),
@@ -229,7 +234,8 @@ inline int serializeBusXml(char* out, std::size_t outSize, int32_t busIdx, const
 	    std::clamp(std::isfinite(fx.rate) ? fx.rate : 0.35f, 0.0f, 1.0f),
 	    std::clamp(std::isfinite(fx.depth) ? fx.depth : 0.75f, 0.0f, 1.0f),
 	    std::clamp(std::isfinite(fx.offset) ? fx.offset : 0.50f, 0.0f, 1.0f),
-	    std::clamp(std::isfinite(fx.feedback) ? fx.feedback : 0.40f, 0.0f, 1.0f));
+	    std::clamp(std::isfinite(fx.feedback) ? fx.feedback : 0.40f, 0.0f, 1.0f),
+	    cleanFwd(0), cleanFwd(1), cleanFwd(2), cleanFwd(3));
 }
 
 // Minimal safe parser for attributes produced by serializeBusXml
@@ -238,12 +244,15 @@ inline bool deserializeBusXml(const char* xml, int32_t& outIdx, BusState& st, Bu
 	int idx = -1, muted = 0, soloed = 0;
 	char fxName[32]{};
 	float vol = 1.0f, pan = 0.0f, rate = 0.35f, depth = 0.75f, offset = 0.5f, fbk = 0.4f;
+	float fwd[kNumSendBuses]{};
 	const int matched = std::sscanf(
 	    xml,
 	    "<sendBus index=\"%d\" fx=\"%31[^\"]\" vol=\"%f\" pan=\"%f\" muted=\"%d\" soloed=\"%d\" "
-	    "rate=\"%f\" depth=\"%f\" offset=\"%f\" feedback=\"%f\" />",
-	    &idx, fxName, &vol, &pan, &muted, &soloed, &rate, &depth, &offset, &fbk);
-	if (matched != 10 || idx < 0 || idx >= kNumSendBuses) return false;
+	    "rate=\"%f\" depth=\"%f\" offset=\"%f\" feedback=\"%f\" "
+	    "fwd0=\"%f\" fwd1=\"%f\" fwd2=\"%f\" fwd3=\"%f\" />",
+	    &idx, fxName, &vol, &pan, &muted, &soloed, &rate, &depth, &offset, &fbk,
+	    &fwd[0], &fwd[1], &fwd[2], &fwd[3]);
+	if (matched != 14 || idx < 0 || idx >= kNumSendBuses) return false;
 	outIdx = idx;
 	fx.kind = stringToBusFXKind(fxName);
 	st.returnVolume = std::clamp(std::isfinite(vol) ? vol : 1.0f, 0.0f, 1.0f);
@@ -254,6 +263,9 @@ inline bool deserializeBusXml(const char* xml, int32_t& outIdx, BusState& st, Bu
 	fx.depth = std::clamp(std::isfinite(depth) ? depth : 0.75f, 0.0f, 1.0f);
 	fx.offset = std::clamp(std::isfinite(offset) ? offset : 0.50f, 0.0f, 1.0f);
 	fx.feedback = std::clamp(std::isfinite(fbk) ? fbk : 0.40f, 0.0f, 1.0f);
+	for (int32_t j = 0; j < kNumSendBuses; j++) {
+		st.forwardSend[j] = (j > idx && std::isfinite(fwd[j])) ? std::clamp(fwd[j], 0.0f, 1.0f) : 0.0f;
+	}
 	return true;
 }
 
