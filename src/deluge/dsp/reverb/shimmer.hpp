@@ -26,7 +26,7 @@ class Shimmer : public Mutable {
 	constexpr static size_t max_excursion = 14.f * kRatio;
 	constexpr static size_t kInterpolationGuard = 1;
 	constexpr static float kDecayMin = 0.25f;
-	constexpr static float kDecayMax = 0.91f;
+	constexpr static float kDecayMax = 0.96f;
 	constexpr static int kPitchBufSize = 2048;
 	constexpr static int kPitchMask = kPitchBufSize - 1;
 
@@ -97,7 +97,7 @@ public:
 				float s1 = pitchBuf_[(pitchWrite_ - dInt - 1) & kPitchMask];
 				return s0 + frac * (s1 - s0);
 			};
-			float pitched = readPitch(g1) * w1 + readPitch(g2) * w2;
+			float pitched = (readPitch(g1) * w1 + readPitch(g2) * w2) * 1.15f;
 			pitchPhase_ += 1.0f / 1024.0f;
 			if (pitchPhase_ >= 1.0f) {
 				pitchPhase_ -= 1.0f;
