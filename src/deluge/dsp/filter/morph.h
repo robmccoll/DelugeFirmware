@@ -34,7 +34,6 @@ public:
 	void resetFilter() {
 		l = {0, 0};
 		r = {0, 0};
-		configured = false;
 	}
 
 private:
@@ -50,13 +49,10 @@ private:
 
 	q31_t q{0};
 	q31_t in{0};
-	q31_t inCur{0};
 	q31_t c_low{0};
 	q31_t c_band{0};
 	q31_t c_high{0};
 	q31_t outGain{ONE_Q31 >> 1}; // Q30 output compensation gain (1.0 = ONE_Q31 >> 1)
-	q31_t outGainCur{ONE_Q31 >> 1};
-	bool configured{false};
 };
 
 } // namespace deluge::dsp::filter
