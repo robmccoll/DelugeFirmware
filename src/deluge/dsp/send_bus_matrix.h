@@ -52,7 +52,8 @@ struct BusState {
 struct BusSnapshot {
 	int32_t busIndex{0};
 	BusState state{};
-	std::array<float, 64> priorClipSends{}; // snapshots up to 64 clips for Undo/Redo
+	std::array<float, 64> priorClipSends{};          // snapshots up to 64 clips for Undo/Redo
+	std::array<float, kNumSendBuses> priorIncomingSends{}; // incoming forwardSend[busIndex] from i < busIndex
 	int32_t numClips{0};
 };
 
@@ -224,8 +225,9 @@ public:
 				clipSends[c][busIdx] = 0.0f;
 			}
 		}
-		// Clear any incoming inter-bus sends targeting deleted bus
+		// Save & clear any incoming inter-bus sends targeting deleted bus
 		for (int32_t i = 0; i < busIdx; i++) {
+			snap.priorIncomingSends[i] = buses[i].forwardSend[busIdx];
 			buses[i].forwardSend[busIdx] = 0.0f;
 		}
 		buses[busIdx] = BusState{};
@@ -239,6 +241,10 @@ public:
 			return;
 		}
 		buses[snap.busIndex] = snap.state;
+		for (int32_t i = 0; i < snap.busIndex; i++) {
+			const float s = snap.priorIncomingSends[i];
+			buses[i].forwardSend[snap.busIndex] = std::clamp(std::isfinite(s) ? s : 0.0f, 0.0f, 1.0f);
+		}
 		if (clipSends && numClips > 0) {
 			const int32_t lim = std::min<int32_t>(numClips, snap.numClips);
 			for (int32_t c = 0; c < lim; c++) {
